@@ -1,7 +1,7 @@
 # db/pending/: proposed database scripts, NOT applied
 
 Scripts here come from the Row-Zee fork. **None has been run on the live database, and merging does not run them.**
-The repository owner decides whether to use each one. There are none waiting at the moment; `TEMPLATE.sql` is only a pattern.
+The repository owner decides whether to use each one. `docs/HANDOFF.md` lists the ones waiting; `TEMPLATE.sql` is only a pattern.
 
 ## Rules for a script here
 

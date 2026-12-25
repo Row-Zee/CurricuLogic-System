@@ -195,7 +195,10 @@ function route() {
     showView(currentView());
 }
 
-window.addEventListener('hashchange', route);
+window.addEventListener('hashchange', () => {
+    route();
+    if (MISSED_UPDATE && currentView() !== 'plan') applyStudentUpdates().catch(err => console.warn('refresh failed:', err.message));
+});
 
 
 /* mobile nav */
@@ -565,13 +568,17 @@ function statusMap(result, records) {
     for (const r of records) {
         if (r.status === 'PASSED' && r.subject_id) graded.set(r.subject_id, r.grade);
     }
+    const creditedIds = new Set(records.filter(isCredited).map(r => r.subject_id));
 
     for (const s of result.completed) {
         // An elective slot filled by a catalogue subject: say which one.
         map.set(s.id, s.filledBy
             ? { state: 'passed', detail: `Filled by ${s.filledBy.code}`,
                 filledBy: { code: s.filledBy.code, title: s.filledBy.title } }
-            : { state: 'passed', detail: graded.get(s.id) ? `Grade ${graded.get(s.id)}` : 'Passed' });
+            : creditedIds.has(s.id)
+                ? { state: 'passed', credited: true, detail: 'Credited from another school or programme. It counts as passed.' }
+                : { state: 'passed', detail: graded.get(s.id) ? `Grade ${graded.get(s.id)}` : 'Passed' });
+        if (s.filledBy && creditedIds.has(s.filledBy.id)) map.get(s.id).credited = true;
     }
     for (const s of result.inProgress) map.set(s.id, { state: 'enrolled', detail: 'Currently enrolled' });
 
@@ -600,6 +607,13 @@ function statusMap(result, records) {
             detail: requestChipFor(id)?.label ?? 'In a request',
         });
     }
+
+    // The same totals as the Profile page, for the bar above the grid.
+    map.progress = {
+        earned: Number(result.facts?.unitsEarned) || 0,
+        total: Number(result.totalUnits) || 0,
+        credited: records.filter(isCredited).reduce((sum, r) => sum + (Number(r.units) || 0), 0),
+    };
 
     return map;
 }
@@ -1226,8 +1240,19 @@ function bindWhyToggles(scope) {
 
 let recordsLoaded = false;
 
+/* Credited from another school or programme (db/150): it counts as passed, and is labelled so the student can tell. */
+const isCredited = (r) => r?.record_source === 'credited' && r.status === 'PASSED';
+
+/* What the assessment was last worked out from. Comparing it lets a refresh redraw only when a grade or a credit moved. */
+let ASSESSED_SIG = null;
+const recordSignature = () => JSON.stringify([
+    RECORDS.map(r => [r.id, r.subject_id, r.status, r.record_source ?? '']),
+    STUDENT?.year_level, STUDENT?.record_verified, STUDENT?.prospectus_id,
+]);
+
+/* Returns false when the record could not be read. */
 async function loadRecords(force = false) {
-    if (recordsLoaded && !force) return;
+    if (recordsLoaded && !force) return true;
 
     const body = $('record-body');
     if (!body) return;
@@ -1262,7 +1287,7 @@ async function loadRecords(force = false) {
                 <h3>Could not load your record</h3>
                 <p>${escapeHtml(error.message)}</p>
             </div>`;
-        return;
+        return false;
     }
 
     // academic_record identifies the subject by FK, not by text code. The
@@ -1280,6 +1305,7 @@ async function loadRecords(force = false) {
     recordsLoaded = true;
     renderRecords();
     renderStats();
+    return true;
 }
 
 /* Grades are deliberately not shown to the student. CurricuLogic is an
@@ -1373,7 +1399,8 @@ function renderRecords() {
 
     const rowNote = (r) =>
         r.status === 'FAILED'   ? '<span class="rec-note bad">Retake required</span>' :
-        r.status === 'ENROLLED' ? '<span class="rec-note">In progress</span>' : '';
+        r.status === 'ENROLLED' ? '<span class="rec-note">In progress</span>' :
+        isCredited(r)           ? '<span class="rec-note">From another school or programme</span>' : '';
 
     const earnedOf = (rows) => rows
         .filter(r => r.status === 'PASSED')
@@ -1405,7 +1432,7 @@ function renderRecords() {
                                 ${r.taken_year ? `<span class="rec-taken">Taken ${escapeHtml(termLabel(r.taken_term))} \u00b7 ${escapeHtml(r.taken_year)}</span>` : ''}
                             </td>
                             <td class="num">${escapeHtml(r.units)}</td>
-                            <td><span class="pill ${statusClass(r.status)}">${statusLabel(r.status)}</span></td>
+                            <td><span class="pill ${statusClass(r.status)}">${isCredited(r) ? 'Credited' : statusLabel(r.status)}</span></td>
                         </tr>`).join('')}
                     </tbody>
                 </table>
@@ -3663,22 +3690,56 @@ $('notif-mark-read')?.addEventListener('click', async () => {
 
 async function probeStudentUpdates() {
     if (PREVIEW || !supabase || !AUTH_UID || !STUDENT_ROW_ID) return null;
-    const [notes, reqs] = await Promise.all([
+    const [notes, reqs, recs, me] = await Promise.all([
         supabase.from('notification').select('id, is_read').eq('user_id', AUTH_UID).order('created_at', { ascending: false }).limit(10),
         supabase.from('request')
             .select('id, status, registrar_status, updated_at, request_item(id, status, offering_id, updated_at)')
             .eq('student_id', STUDENT_ROW_ID).order('id', { ascending: false }).limit(30),
+        // a grade or a credit added, changed or taken back
+        supabase.from('academic_record').select('id, subject_id, status, record_source').eq('student_id', STUDENT_ROW_ID).order('id'),
+        supabase.from('university_student').select('year_level, record_verified, prospectus_id').eq('id', STUDENT_ROW_ID).maybeSingle(),
     ]);
-    if (notes.error || reqs.error) return null;
-    return JSON.stringify([notes.data, reqs.data]);
+    if (notes.error || reqs.error || recs.error || me.error) return null;
+    return JSON.stringify([notes.data, reqs.data, recs.data, me.data]);
 }
+
+/* A grade or a credit moved: read the record again, assess again and redraw what is worked out from it. Throws when it could not
+   be read, so the next check tries again. */
+async function refreshAcademicRecord() {
+    const { data: me, error } = await supabase.from('university_student')
+        .select('year_level, record_verified, prospectus_id').eq('id', STUDENT_ROW_ID).maybeSingle();
+    if (error || !me) throw new Error(error?.message ?? 'student not found');
+    Object.assign(STUDENT, me);        // a credit can raise the year level
+    if (await loadRecords(true) === false) throw new Error('record not read');
+    const sig = recordSignature();
+    if (sig === ASSESSED_SIG) return;
+
+    RESULT = await runAssessment(STUDENT);
+    ASSESSED_SIG = sig;
+    renderNotice(STUDENT);
+    renderStats();
+    renderEligibility(STUDENT);
+    if ($('prof-progress')) renderProfileProgress();
+
+    // The grid is drawn again now if it is on the screen, otherwise at the next visit. The year being read stays open.
+    prospectusLoaded = false;
+    if (currentView() === 'prospectus') {
+        const open = document.querySelector('#prospectus-body .pg-tab.on')?.dataset.year;
+        await loadProspectus();
+        if (open) document.querySelector(`#prospectus-body .pg-tab[data-year="${open}"]`)?.click();
+    }
+}
+
+let MISSED_UPDATE = false;   // something changed while a plan was being built: caught up on leaving that page
 
 async function applyStudentUpdates() {
     const view = currentView();
     // Build your plan is left alone: a plan being built must never be redrawn under the student.
-    if (view === 'plan') return;
+    if (view === 'plan') { MISSED_UPDATE = true; return; }
+    await refreshAcademicRecord();
     await loadDashboardRequestSummary();
     await loadNotifications();
+    MISSED_UPDATE = false;
     if (view === 'myrequests') await loadRequestHistory();
 }
 
@@ -3866,6 +3927,7 @@ function startProfileExtras(user) {
 
     await loadOverloadExtra();         // the approved extra units raise the limit from the very first assessment
     RESULT = await runAssessment(student);
+    ASSESSED_SIG = recordSignature();
     await loadPreferences();
 
     renderStats();

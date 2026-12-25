@@ -147,7 +147,8 @@ function statusCell(subject) {
     const st = STATUS?.get(subject.id);
     if (!st) return '<td class="pg-st"></td>';
 
-    const [cls, label] = CHIP[st.state] ?? ['', st.state];
+    // A credited subject counts as passed everywhere; only its label says where it came from.
+    const [cls, label] = st.credited && st.state === 'passed' ? ['ok', 'Credited'] : (CHIP[st.state] ?? ['', st.state]);
     const why = st.detail ? ` title="${esc(st.detail)}"` : '';
 
     return `<td class="pg-st"><span class="pg-chip ${cls}"${why}>${label}</span></td>`;
@@ -163,16 +164,18 @@ function gradeCell(subject) {
     return `<td class="pg-gr${tone}"${why}>${esc(st.grade)}</td>`;
 }
 
-/* Units passed out of the curriculum's units, above the year tabs (Grade view only). */
+/* Units passed out of the curriculum's units, above the year tabs: in the Grade view, and on the student's own page, which passes
+   its own totals (statuses.progress = { earned, total, credited }) so the bar agrees with the student's Profile. */
 function progressLine(subjects) {
-    if (!STATUS?.showGrade) return '';
+    const own = STATUS?.progress;
+    if (!STATUS?.showGrade && !own) return '';
     const placed = subjects.filter(s => s.term != null);
-    const total  = placed.reduce((a, s) => a + Number(s.units || 0), 0);
-    const earned = placed.filter(s => STATUS.get(s.id)?.state === 'passed')
+    const total  = own ? own.total : placed.reduce((a, s) => a + Number(s.units || 0), 0);
+    const earned = own ? own.earned : placed.filter(s => STATUS.get(s.id)?.state === 'passed')
                          .reduce((a, s) => a + Number(s.units || 0), 0);
     const pct = total > 0 ? Math.min(100, Math.round((earned / total) * 100)) : 0;
     return `<div class="pg-progress">
-        <div class="pg-progress-text"><span><strong>${earned}</strong> of ${total} units passed</span>
+        <div class="pg-progress-text"><span><strong>${earned}</strong> of ${total} units passed${own?.credited ? ` · ${own.credited} credited` : ''}</span>
             <span class="pg-progress-pct">${pct}%</span></div>
         <div class="unit-meter" role="img" aria-label="${earned} of ${total} units passed">
             <div class="unit-meter-fill is-planned" style="width:${pct}%"></div>

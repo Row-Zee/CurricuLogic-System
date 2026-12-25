@@ -44,7 +44,8 @@ function validateCredit(f) {
     const num = String(f.number ?? '').trim();
     if (num !== '') {
         const n = Number(num);
-        if (!Number.isFinite(n) || n < 1 || n > 5) return 'The number must be between 1.00 and 5.00, or left empty.';
+        if (!Number.isFinite(n) || n < 1 || n > 5) return 'The number must be between 1.00 and 3.00, or left empty.';
+        if (n > PASS_MAX) return `${n.toFixed(2)} is not a passing grade, so the subject cannot be credited. A credit needs 1.00 to 3.00, or an empty grade.`;
     }
     if (!f.subjectId) return 'Choose the subject of this curriculum that it counts for.';
     if (!reasonOk(f.reason)) return BAD_REASON;

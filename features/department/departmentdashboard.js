@@ -6588,7 +6588,7 @@ async function openStudent(studentRowId) {
     loadStudentUnlocks(s, seq);
     loadStudentFullSections(s, seq);
     loadStudentLateEnrolment(s, seq);
-    mountCreditList(s);
+    mountCreditList(s, seq);
     mountCurriculumCard(s);
     mountYearCard(s);
 }
@@ -6619,8 +6619,9 @@ function mountCurriculumCard(s) {
     window.CurriculogicCurriculumChange.mount({ supabase, studentId: s.id, container: box, onChanged: () => { fetchStudentById(s.id).then(() => openStudent(s.id)); } });
 }
 
-/* The credited subjects of this student (db/150). The Dean only sees them and can ask the Registrar to revoke one. */
-function mountCreditList(s) {
+/* The credited subjects of this student (db/150). The Dean credits and revokes like the Registrar (db/163). After a change the grades,
+   the progress, the year level and the locked subjects are read again, because a credited subject counts as passed. */
+function mountCreditList(s, seq) {
     const host = $('detail-credit-body');
     const C = window.CurriculogicCredits;
     if (!host || !C) return;
@@ -6629,7 +6630,18 @@ function mountCreditList(s) {
     host.appendChild(box);   // a new box each time, so an earlier student's listeners are gone
     const sample = [{ id: 1, subject_id: 1, origin_kind: 'school', origin_name: 'Cebu Institute of Technology', old_code: 'IT 101', old_title: 'Introduction to Computing',
         grade_number: 1.75, reason: 'Transcript from the old school checked', credited_at: '2026-12-13T01:00:00Z', revoked_at: null, revoke_reason: null }];
-    C.mount({ api: PREVIEW ? C.memoryApi({ credits: sample, type: 'transferee' }) : C.supabaseApi(supabase), studentId: s.id, container: box, role: 'dept' });
+    C.mount({ api: PREVIEW ? C.memoryApi({ credits: sample, type: 'transferee' }) : C.supabaseApi(supabase), studentId: s.id, container: box, role: 'dept',
+        onChange: async () => {
+            if (seq !== DETAIL_SEQ) return;
+            const fresh = await fetchStudentById(s.id) ?? s;
+            if (seq !== DETAIL_SEQ) return;    // another student was opened meanwhile
+            renderStudentHero(fresh);
+            paintDetailPhoto(fresh, seq);
+            loadStudentRecord(fresh, seq).then(list => renderStudentProgress(fresh, list, seq));
+            loadStudentUnlocks(fresh, seq);
+            loadStudentFullSections(fresh, seq);
+            mountYearCard(fresh);
+        } });
 }
 
 /* Force unlock (db/135): the locked subjects of this student, as the engine sees them this term. */

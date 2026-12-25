@@ -19,10 +19,12 @@ const good = { kind: 'school', origin: 'Test College', oldCode: 'ZZ 101', oldTit
 
 describe('the form rules (the same as the database)', () => {
     test('a complete form passes', () => assert.equal(C.validateCredit(good), ''));
-    test('the number is optional, but must be 1.00 to 5.00 when given', () => {
+    test('the number is optional, but must be a passing 1.00 to 3.00 when given', () => {
         assert.equal(C.validateCredit({ ...good, number: '' }), '');
-        assert.match(C.validateCredit({ ...good, number: '7' }), /between 1\.00 and 5\.00/);
-        assert.match(C.validateCredit({ ...good, number: 'abc' }), /between 1\.00 and 5\.00/);
+        assert.match(C.validateCredit({ ...good, number: '7' }), /between 1\.00 and 3\.00/);
+        assert.match(C.validateCredit({ ...good, number: 'abc' }), /between 1\.00 and 3\.00/);
+        assert.equal(C.validateCredit({ ...good, number: '3.00' }), '');
+        for (const n of ['3.01', '4', '5.00']) assert.match(C.validateCredit({ ...good, number: n }), /not a passing grade/, n);
     });
     test('each missing piece gets its own message', () => {
         assert.match(C.validateCredit({ ...good, kind: '' }), /another school or another programme/);

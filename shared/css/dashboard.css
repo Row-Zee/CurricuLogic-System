@@ -3652,6 +3652,7 @@ html[data-theme="dark"] .logs-role.is-picked { background: rgba(157, 151, 255, 0
 .pg-progress { margin: 0 0 var(--s3); padding: 0.25rem 0.1rem 0; }
 .pg-progress-text { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); margin-bottom: 0.6rem; font-size: 0.85rem; }
 .pg-progress-pct { color: var(--slate); font-size: 0.8rem; }
+#prospectus-body .pg-progress { padding: 1rem 1.25rem 0; }   /* the student's card has no padding of its own */
 
 /* Faculty student page: Full record, grouped by term */
 .rec-group + .rec-group { margin-top: var(--s3); }
