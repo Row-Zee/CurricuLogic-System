@@ -8,7 +8,7 @@ For the owner of `adriianne/CurricuLogic-System`, and for the Claude Code sessio
 | Started from | `adriianne/CurricuLogic-System` `main` at `b1920c7` (18 Dec 2026) |
 | Database scripts waiting | **1**, optional: `db/pending/fork_credit_pass_mark.sql` |
 | Edge functions waiting | **1 new**: `analyze-tor` (entry 3), not deployed |
-| Changes to how the app works | Subject credits (entry 2); transcript scan, switched off (entry 3) |
+| Changes to how the app works | Subject credits (entry 2); transcript scan, switched off (entry 3); upload tells file types apart (entry 4) |
 
 Nothing here has been applied to the live database. Taking any of it is optional.
 
@@ -25,6 +25,21 @@ any of it. Merging or pushing the code does not apply it either: the repository 
 ## Changes
 
 Newest first. Each entry is marked **CODE ONLY** or **DATABASE**.
+
+### 4. One upload box for photos, PDFs and spreadsheets, and a way to try the scan locally (25 Dec 2026): CODE ONLY
+
+- **What:** the transcript upload looks at what is in the file, not its name. With the scan on (entry 3), a photo or PDF chosen under
+  "Upload a spreadsheet" opens the scan, and a spreadsheet chosen in the scan opens the upload form. With it off, and always
+  for the Registrar, a photo or PDF gets a clear message. Before, it was read as text and gave nonsense lines.
+- **Photo types:** JPEG, PNG, WebP, GIF, BMP, AVIF and HEIC/HEIF. TIFF, RAW (DNG) and Word files are refused, with what to do instead.
+- **Local reader:** `node scripts/local-app.mjs` serves the pages at http://localhost:8123 and does the work of `analyze-tor` there,
+  with a Gemini key from `.env.local` (ignored by Git). It only reads the database, to check the Dean's account.
+  **The pages still save to the live database.** It is not published by the Vercel build.
+- **Files:** `shared/js/records/credits.js`, `shared/js/records/torscan.js`, `scripts/local-app.mjs` (new), `tests/transcriptupload.test.mjs` (new).
+- **Tested:** the test suite. One older test needs the Android project on the D: drive and fails without it.
+  **Not tested:** a real Gemini answer, or real iPhone and Android photos.
+- **To bring in:** merge normally. `TOR_SCAN` stays false in `config.js`; only the local program turns it on, for itself.
+- **To undo:** revert the commit.
 
 ### 3. Scan a transcript, then approve or reject each subject (25 Dec 2026): CODE ONLY, needs a new EDGE FUNCTION, switched off
 

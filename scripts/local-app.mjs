@@ -1,0 +1,111 @@
+// local-app.mjs
+//
+// Runs the pages on this computer, with "Scan a transcript" working, and nothing deployed:
+//
+//   node scripts/local-app.mjs            -> http://localhost:8123
+//
+// The scan needs a Gemini API key in the file .env.local in the repository folder (Git ignores it):
+//   GEMINI_API_KEY=...
+// Without a key the pages still run and the scan stays off. The key is never sent to the browser.
+//
+// THE PAGES STILL USE THE LIVE DATABASE: whatever is saved in them is real. This program itself only reads from it, to
+// check that the person scanning is an approved Department account. It answers this computer only.
+// The scan does what supabase/functions/analyze-tor does; keep the two the same.
+
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { BUSY_MESSAGE, callGeminiHedged, DEFAULT_MODELS } from '../supabase/functions/_shared/geminicall.mjs';
+import { checkFiles, cleanSubjects, MAX_BASE64_CHARS, promptFor, readAnswer, textOf, worth } from '../supabase/functions/_shared/torjudge.mjs';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const PORT = 8123;
+const HOSTS = [`localhost:${PORT}`, `127.0.0.1:${PORT}`];
+const SCAN = '/local/analyze-tor';
+const PUBLISH = ['index.html', 'assets', 'cura', 'features', 'shared'];       // the same as scripts/build-static.mjs
+const MODELS = ['gemini-flash-latest', ...DEFAULT_MODELS.filter((m) => m !== 'gemini-flash-latest')];
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+    '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
+
+const config = await readFile(join(ROOT, 'shared/js/app/config.js'), 'utf8');
+const URL_ = /SUPABASE_URL: '([^']+)'/.exec(config)[1];
+const ANON = /SUPABASE_ANON_KEY: '([^']+)'/.exec(config)[1];
+
+// Read each time, so a key can be added without a restart.
+async function apiKey() {
+    const text = await readFile(join(ROOT, '.env.local'), 'utf8').catch(() => '');
+    return (/^\s*GEMINI_API_KEY\s*=\s*["']?([^"'\s]+)/m.exec(text)?.[1] ?? process.env.GEMINI_API_KEY ?? '').trim();
+}
+
+// Only reads: who is signed in, and whether that is an approved Department account.
+async function isDepartment(authorization) {
+    const headers = { apikey: ANON, Authorization: authorization ?? '' };
+    const me = await fetch(`${URL_}/auth/v1/user`, { headers });
+    const id = me.ok ? (await me.json())?.id : null;
+    if (!id) return false;
+    const res = await fetch(`${URL_}/rest/v1/department_staff?select=id&is_approved=eq.true&user_id=eq.${encodeURIComponent(id)}`, { headers });
+    return res.ok && (await res.json()).length > 0;
+}
+
+async function scan(req) {
+    const key = await apiKey();
+    if (!key) return [500, { error: 'Add GEMINI_API_KEY to .env.local first.' }];
+    if (!(await isDepartment(req.headers.authorization))) return [403, { error: 'Sign in with an approved Dean account.' }];
+    const parts = []; let size = 0;
+    for await (const chunk of req) {
+        size += chunk.length;
+        if (size > MAX_BASE64_CHARS + 500_000) return [413, { error: 'Those files are too large together. Send fewer pages at a time.' }];
+        parts.push(chunk);
+    }
+    const { files, subjects } = JSON.parse(Buffer.concat(parts).toString('utf8'));
+    const bad = checkFiles(files);
+    if (bad) return [400, { error: bad }];
+    const list = cleanSubjects(subjects);
+    if (!list.length) return [400, { error: 'This student has no subjects left to credit.' }];
+    const call = await callGeminiHedged({
+        apiKey: key, models: MODELS, deadlineMs: 140_000, accept: (data) => worth(data, list),
+        body: {
+            contents: [{ parts: [...files.flatMap((f, i) => [{ text: `File ${i + 1}:` }, { inline_data: { mime_type: f.mimeType, data: f.data } }]), { text: promptFor(list) }] }],
+            generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 32768 },
+        },
+    });
+    if (!call.ok) {
+        console.error('Scan failed:', call.detail);
+        return [call.busy ? 503 : 502, { error: call.busy ? BUSY_MESSAGE : 'The AI could not read the transcript. Try a clearer photo, or fewer pages.' }];
+    }
+    const { ok, ...answer } = readAnswer(textOf(call.data), list);
+    console.log(`Scan answered by ${call.model}; lines: ${answer.lines?.length ?? 0}`);       // never what was read
+    return [ok ? 200 : 422, answer];
+}
+
+async function page(path) {
+    const file = resolve(ROOT, '.' + (path.endsWith('/') ? path + 'index.html' : path));
+    const rel = relative(ROOT, file);
+    if (isAbsolute(rel) || !PUBLISH.includes(rel.split(sep)[0]) || rel.split(sep).some((s) => s.startsWith('.'))) return null;
+    const data = await readFile(file).catch(() => null);
+    if (!data) return null;
+    const extra = path === '/shared/js/app/config.js' && await apiKey()
+        ? `\n;window.CURRICULOGIC.TOR_SCAN = true; window.CURRICULOGIC.TOR_SCAN_URL = '${SCAN}';   // added by scripts/local-app.mjs\n` : '';
+    return { type: TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', data: extra ? data + extra : data };
+}
+
+http.createServer(async (req, res) => {
+    const json = (status, body) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+    let path = '';
+    try {
+        if (!HOSTS.includes(req.headers.host)) return json(403, { error: 'Not allowed.' });
+        path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+        if (path === SCAN) {
+            // Another website open in the same browser must not use the key.
+            if (req.method !== 'POST' || !HOSTS.some((h) => req.headers.origin === 'http://' + h)) return json(403, { error: 'Not allowed.' });
+            return json(...await scan(req));
+        }
+        const found = await page(path);
+        if (!found) return res.writeHead(404).end('Not found');
+        res.writeHead(200, { 'Content-Type': found.type, 'Cache-Control': 'no-store' }).end(found.data);
+    } catch (err) {
+        console.error('Error:', err?.name);
+        if (!res.headersSent) json(500, { error: 'Something went wrong while reading the transcript.' });
+    }
+}).listen(PORT, '127.0.0.1', async () => console.log(`Ready: http://localhost:${PORT}  Scan a transcript: ${await apiKey() ? 'on' : 'off (no key in .env.local)'}`));

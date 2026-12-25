@@ -9,6 +9,8 @@
 //     student()   -> { first_name, last_name }                           to notice another person's transcript
 //     readTor({ files: [{ data, mimeType }], subjects }) -> { school, studentName, scale, lines, leftOut }
 //     suggest(code, title) -> matches of suggest_credit_matches (db/150)
+//     files, school, reason                                               optional: what was already chosen or typed
+//     onSheet(file)                                                       a spreadsheet was chosen here: the upload form takes it
 //     save({ origin, reason, items }) -> { credited, failed: [{ old_code, message }] }
 //
 // WHO DECIDES WHAT: the AI reads the page and says what two subjects usually cover. The pass mark, the units, the match strength
@@ -34,7 +36,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const MAX_FILES = 8;
 const MAX_TOTAL_BYTES = 9_500_000;    // the server's own limit is on the same amount (torjudge.mjs)
 const LONGEST_SIDE = 2400;            // enough for small print, and a phone photo becomes well under 1 MB
-const ACCEPT = 'image/*,.heic,.heif,.avif,.pdf,application/pdf';
+const ACCEPT = 'image/*,.heic,.heif,.avif,.pdf,application/pdf,.csv,.xlsx,.xls';
 
 /* What a file really is, from its first bytes: phones and Windows often leave the type of a HEIC photo empty. */
 function sniff(bytes) {
@@ -46,6 +48,7 @@ function sniff(bytes) {
     if (text(0, 4) === 'RIFF' && text(8, 12) === 'WEBP') return 'image/webp';
     if (text(0, 3) === 'GIF') return 'image/gif';
     if (text(0, 2) === 'BM') return 'image/bmp';
+    if (text(0, 3) === 'II*' || text(0, 4) === 'MM\0*') return 'image/tiff';     // also the RAW photos of a phone (DNG)
     if (text(4, 8) === 'ftyp') {
         const brands = text(8, 40);
         if (/avif|avis/.test(brands)) return 'image/avif';
@@ -75,6 +78,7 @@ async function prepare(file) {
     try { picture = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { /* the browser cannot open it */ }
     if (!picture) {
         if (type === 'image/heic' || type === 'image/heif') return ready(type, bytes);
+        if (type === 'image/tiff') throw new Error(`${name} is a TIFF or RAW photo, which browsers cannot open. Save it as JPEG or PDF, or take a screenshot of it.`);
         throw new Error(`${name} could not be opened. Use a photo (JPEG, PNG, HEIC, WebP) or a PDF.`);
     }
     const scale = Math.min(1, LONGEST_SIDE / Math.max(picture.width, picture.height));
@@ -225,8 +229,8 @@ const GROUPS = [
 const MARKS = { ok: 'fa-check', warn: 'fa-triangle-exclamation', info: 'fa-circle-info' };
 
 function mount(opts) {
-    const { host, subjects, student, readTor, suggest, save, onClose } = opts;
-    const S = { stage: 'files', files: [], busy: '', error: '', rows: [], school: '', reason: '', scale: 'unknown', printedName: '', leftOut: [], unchecked: 0, dead: false };
+    const { host, subjects, student, readTor, suggest, save, onClose, onSheet } = opts;
+    const S = { stage: 'files', files: [], busy: '', error: '', rows: [], school: squash(opts.school), reason: squash(opts.reason), scale: 'unknown', printedName: '', leftOut: [], unchecked: 0, dead: false };
 
     const rows = () => assessAll(S.rows, { subjects: subjects(), scale: S.scale });
     const total = () => S.files.reduce((n, f) => n + f.bytes.length, 0);
@@ -359,6 +363,10 @@ function mount(opts) {
     async function addFiles(list) {
         await work('Preparing the photos…', async () => {
             for (const file of list) {
+                if (onSheet && ['excel', 'text'].includes(C()?.fileKind?.(file.name, await file.arrayBuffer()))) {
+                    if (S.files.length || list.length > 1) throw new Error(`${squash(file.name)} is a spreadsheet. Upload it by itself.`);
+                    S.dead = true; await onSheet(file); return;
+                }
                 if (S.files.length >= MAX_FILES) throw new Error(`Add at most ${MAX_FILES} files at a time.`);
                 const f = await prepare(file);
                 if (S.dead) { if (f.url) URL.revokeObjectURL(f.url); return; }
@@ -378,7 +386,7 @@ function mount(opts) {
             const matches = await askAll(lines, (l) => suggest(l.code, l.title));
             S.unchecked = matches.filter((m) => m === null).length;
             S.rows = startRows(lines, matches, own);
-            S.school = squash(a.school); S.scale = a.scale ?? 'unknown'; S.printedName = squash(a.studentName); S.leftOut = a.leftOut ?? [];
+            S.school = squash(a.school) || S.school; S.scale = a.scale ?? 'unknown'; S.printedName = squash(a.studentName); S.leftOut = a.leftOut ?? [];
             S.stage = 'review';
         });
     }
@@ -441,6 +449,7 @@ function mount(opts) {
     });
 
     paint();
+    if (opts.files?.length) addFiles([...opts.files]);
     return { state: S, rows };
 }
 

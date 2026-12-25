@@ -217,10 +217,29 @@ function autoPick(matches, ucCode, subjects) {
     return null;
 }
 
+/* What a chosen file is, from its first bytes and not its name: 'excel', 'text', 'photo', 'pdf' or 'other'.
+   Phones often give a photo an empty type or a wrong extension. */
+function fileKind(name, buf) {
+    const b = new Uint8Array(buf);
+    const at = (from, to) => String.fromCharCode(...b.subarray(from, to));
+    const ext = (/\.([a-z0-9]+)$/i.exec(String(name ?? ''))?.[1] ?? '').toLowerCase();
+    if (at(0, 1024).includes('%PDF-')) return 'pdf';
+    const binary = b.subarray(0, 4096).includes(0);
+    if ((b[0] === 0xFF && b[1] === 0xD8) || at(1, 4) === 'PNG' || /^GIF8/.test(at(0, 4)) || (at(0, 4) === 'RIFF' && at(8, 12) === 'WEBP')
+        || (binary && (at(0, 2) === 'BM' || at(4, 8) === 'ftyp' || at(0, 3) === 'II*' || at(0, 3) === 'MM\0'))) return 'photo';
+    if (/^(docx?|pptx?|odt|pages|zip|rtf)$/.test(ext)) return 'other';
+    if (at(0, 2) === 'PK' || (b[0] === 0xD0 && b[1] === 0xCF) || /^xls[xmb]?$/.test(ext)) return 'excel';
+    return binary ? 'other' : 'text';
+}
+
 async function readFileTable(file) {
-    const name = String(file?.name ?? '').toLowerCase();
     const buf = await file.arrayBuffer();
-    if (/\.xlsx?$/.test(name)) {
+    const kind = fileKind(file?.name, buf);
+    if (kind === 'photo' || kind === 'pdf') {
+        throw Object.assign(new Error(`This is a ${kind === 'pdf' ? 'PDF' : 'photo'}. Reading photos and PDFs is not turned on here. Use an Excel or CSV file, or "Credit a subject".`), { scan: true });
+    }
+    if (kind === 'other') throw new Error('This kind of file cannot be read. Use a photo, a PDF, or an Excel or CSV file. A Word file can be saved as PDF first.');
+    if (kind === 'excel') {
         const X = (typeof XLSX !== 'undefined' ? XLSX : null) ?? (typeof globalThis !== 'undefined' ? globalThis.XLSX : null);
         if (!X) throw new Error('This page cannot read Excel files. Save the file as CSV and try again.');
         const wb = X.read(buf, { type: 'array' });
@@ -286,6 +305,16 @@ function supabaseApi(sb) {
         /* the AI reader (supabase/functions/analyze-tor): it only reads and suggests */
         canReadTor: globalThis.CURRICULOGIC?.TOR_SCAN === true,
         async readTor(body) {
+            // Only scripts/local-app.mjs sets this address: the same reader, running on the developer's own computer.
+            const local = globalThis.CURRICULOGIC?.TOR_SCAN_URL;
+            if (local) {
+                const { data: auth } = await sb.auth.getSession();
+                const res = await fetch(local, { method: 'POST', body: JSON.stringify(body),
+                    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (auth?.session?.access_token ?? '') } });
+                const answer = await res.json().catch(() => null);
+                if (!res.ok || !answer) throw new Error(answer?.error || 'The transcript could not be read. Try again.');
+                return answer;
+            }
             const { data, error } = await sb.functions.invoke('analyze-tor', { body });
             if (error) {
                 const said = await error.context?.json?.().catch(() => null);
@@ -521,7 +550,7 @@ function mount(opts) {
                 <label class="cr-field cr-grow"><span>School (optional)</span><input type="text" maxlength="120" data-cr="b-origin" value="${esc(B.origin)}" placeholder="For example, Cebu Institute of Technology"></label>
                 <label class="cr-field cr-grow"><span>Reason (optional)</span><input type="text" maxlength="300" data-cr="b-reason" value="${esc(B.reason)}" placeholder="For example, Transcript of records checked"></label>
             </div>
-            <label class="cr-field"><span>File (.csv, .xlsx, .xls)</span><input type="file" accept=".csv,.xlsx,.xls" data-cr="b-file"></label>
+            <label class="cr-field"><span>${canScan ? 'File (photo, PDF, Excel or CSV)' : 'File (.csv, .xlsx, .xls)'}</span><input type="file"${canScan ? ' multiple' : ''} accept="${canScan ? 'image/*,.heic,.heif,.avif,.pdf,application/pdf,' : ''}.csv,.xlsx,.xls" data-cr="b-file"></label>
             <p class="cr-note"><button type="button" class="btn-small" data-cr="bulk-template"><i class="fa-solid fa-file-arrow-down" aria-hidden="true"></i> Download sample template</button> Replace the example lines with the student's subjects.</p>
             ${B.fileName ? `<p class="cr-note"><i class="fa-solid fa-file-circle-check" aria-hidden="true"></i> Chosen file: ${esc(B.fileName)}, ${readCreditTable(B.table).length} subject${readCreditTable(B.table).length === 1 ? '' : 's'} read.</p>` : ''}
             ${B.error ? `<p class="msg bad">${esc(B.error)}</p>` : ''}
@@ -680,12 +709,13 @@ function mount(opts) {
     }
 
     /* "Scan a transcript": the panel of torscan.js, saving through the same function as the spreadsheet. */
-    function openScan() {
+    function openScan(start = {}) {
         S.scan = document.createElement('div');
         const box = S.scan;
         const close = () => { if (S.scan === box) { S.scan = null; paint(); } };
         globalThis.CurriculogicTorScan.mount({
-            host: box, subjects: () => S.subjects, student: () => S.student, onClose: close,
+            host: box, subjects: () => S.subjects, student: () => S.student, onClose: close, ...start,
+            onSheet: async (file) => { closePanels(); S.bulk.open = true; await takeSheet(file); },
             readTor: (body) => api.readTor(body), suggest: (code, title) => api.suggest(studentId, code, title),
             save: async ({ origin, reason, items, syllabus }) => {
                 const res = await api.creditMany({ studentId, kind: 'school', origin: originOr(origin), reason: reasonOr(reason), items });
@@ -699,6 +729,18 @@ function mount(opts) {
                 changed();
             },
         });
+    }
+
+    /* A spreadsheet for the upload form. A photo or a PDF chosen there goes to the scan instead, when it is on. */
+    async function takeSheet(file, all = [file]) {
+        const B = S.bulk;
+        try { const table = await readFileTable(file); if (S.bulk !== B) return; B.table = table; B.fileName = file.name; B.error = ''; }
+        catch (err) {
+            if (S.bulk !== B) return;
+            if (err.scan && canScan) { closePanels(); openScan({ files: all, school: B.origin, reason: B.reason }); }
+            else { B.table = null; B.fileName = ''; B.error = err.message || 'The file could not be read.'; }
+        }
+        paint();
     }
 
     /* Only one of the three panels is open at a time. */
@@ -764,9 +806,7 @@ function mount(opts) {
         else if (k === 'm-target') { S.move.prospectusId = e.target.value; S.moveConfirm = false; paint(); }
         else if (k === 'b-file') {
             const file = e.target.files && e.target.files[0]; if (!file) return;
-            try { S.bulk.table = await readFileTable(file); S.bulk.fileName = file.name; S.bulk.error = ''; }
-            catch (err) { S.bulk.table = null; S.bulk.fileName = ''; S.bulk.error = err.message || 'The file could not be read.'; }
-            paint();
+            await takeSheet(file, [...e.target.files]);
         }
         else if (k === 'b-pick') { const r = S.bulk.rows[Number(e.target.dataset.i)]; if (r) { r.subjectId = e.target.value; r.include = !!e.target.value; r.why = ''; } S.bulk.stage = 'preview'; paint(); }
         else if (k === 'b-inc') { const r = S.bulk.rows[Number(e.target.dataset.i)]; if (r) r.include = !!e.target.checked; S.bulk.stage = 'preview'; paint(); }
@@ -934,5 +974,5 @@ function mount(opts) {
     return { reload: load };
 }
 
-return { originOk, reasonOk, BAD_REASON, mount, supabaseApi, memoryApi, parseGrade, parseCsv, readCreditTable, autoPick, MAX_BULK, SAMPLE_ROWS, validateCredit, validateType, validateMove, creditLine, typeLabel, gradeOf, TYPES };
+return { fileKind, originOk, reasonOk, BAD_REASON, mount, supabaseApi, memoryApi, parseGrade, parseCsv, readCreditTable, autoPick, MAX_BULK, SAMPLE_ROWS, validateCredit, validateType, validateMove, creditLine, typeLabel, gradeOf, TYPES };
 }));
