@@ -8,6 +8,7 @@
 //   what they claimed at registration stay with the Registrar.
 //   Only the Registrar adds or takes back a credit.
 //   Transferee transcript (db/152): "Upload a transcript" reads a CSV or Excel file of old subjects and credits the ones the Registrar confirms.
+//   Dean only: "Scan a transcript" (torscan.js) reads photos or a PDF with AI. Off until its server function is deployed (config.js, TOR_SCAN).
 //   Shiftees (db/151): "Move to another programme" and the old programme's passed subjects, each with "Carry over" that fills the credit form.
 //
 // The screen only talks to an `api` object, so the same screen runs on the live database (supabaseApi), in a preview and in tests (memoryApi).
@@ -236,7 +237,7 @@ function supabaseApi(sb) {
     return {
         async getStudent(id) {
             return need(await sb.from('university_student')
-                .select('id, student_type, previous_program, claimed_type, claimed_previous_program, declared_path, prospectus_id, program_id').eq('id', id).maybeSingle());
+                .select('id, first_name, last_name, student_type, previous_program, claimed_type, claimed_previous_program, declared_path, prospectus_id, program_id').eq('id', id).maybeSingle());
         },
         async listCredits(id) {
             return need(await sb.from('subject_credit')
@@ -247,7 +248,7 @@ function supabaseApi(sb) {
         async listSubjects(id, prospectusId) {
             if (!prospectusId) return [];
             const [subs, passed] = await Promise.all([
-                sb.from('subject').select('id, code, title, units, year_level, term').eq('prospectus_id', prospectusId).eq('is_active', true)
+                sb.from('subject').select('id, code, title, units, lec_units, lab_units, year_level, term').eq('prospectus_id', prospectusId).eq('is_active', true)
                     .order('year_level').order('term').order('code'),
                 sb.from('academic_record').select('subject_id').eq('student_id', id).eq('status', 'PASSED'),
             ]);
@@ -281,6 +282,16 @@ function supabaseApi(sb) {
         /* db/152 */
         async creditMany(a) {
             return need(await sb.rpc('registrar_credit_many', { p_student: a.studentId, p_origin_kind: a.kind, p_origin_name: a.origin, p_reason: a.reason, p_items: a.items }));
+        },
+        /* the AI reader (supabase/functions/analyze-tor): it only reads and suggests */
+        canReadTor: globalThis.CURRICULOGIC?.TOR_SCAN === true,
+        async readTor(body) {
+            const { data, error } = await sb.functions.invoke('analyze-tor', { body });
+            if (error) {
+                const said = await error.context?.json?.().catch(() => null);
+                throw new Error(said?.error || 'The transcript could not be read. Try again.');
+            }
+            return data;
         },
         /* db/151 */
         async listMoveTargets(id) { return need(await sb.rpc('registrar_shift_targets', { p_student: id })) ?? []; },
@@ -356,6 +367,8 @@ function memoryApi(seed = {}) {
             }
             st.log.push('many'); return { ok: true, credited, failed };
         },
+        canReadTor: !!seed.tor,
+        async readTor() { return seed.tor; },
         async listMoveTargets() { return st.moved ? [] : st.targets; },
         async shift(id, prospectusId, reason) {
             const t = st.targets.find(x => x.prospectus_id === Number(prospectusId)); if (!t) fail('Choose the active curriculum of the programme the student moves to.');
@@ -372,6 +385,7 @@ function memoryApi(seed = {}) {
 function mount(opts) {
     const { api, studentId, container, onChange } = opts;
     const dept = opts.role === 'dept';
+    const canScan = dept && !!api.canReadTor && !!globalThis.CurriculogicTorScan;
     const S = {
         bulk: { open: false, stage: 'form', origin: '', reason: '', fileName: '', table: null, rows: [], error: '' },
         typeReason: '', dismissing: false, claimReason: '', claimPrev: '', oldOpen: null, asking: null, askNote: '', targets: [], old: [], moving: false, moveConfirm: false, move: { prospectusId: '', reason: '' },
@@ -458,7 +472,8 @@ function mount(opts) {
         const b = (key, icon, label, on, cls) => `<button type="button" class="${cls}${on ? ' on' : ''}" data-cr="${key}" aria-pressed="${on ? 'true' : 'false'}"><i class="fa-solid ${icon}" aria-hidden="true"></i> ${label}</button>`;
         return `<div class="cr-toolbar">
             ${b('open', 'fa-plus', 'Credit a subject', S.open, 'btn-small')}
-            ${b('bulk-open', 'fa-file-arrow-up', 'Upload a transcript', S.bulk.open, 'btn-small')}
+            ${canScan ? b('scan-open', 'fa-camera', 'Scan a transcript', !!S.scan, 'btn-small') : ''}
+            ${b('bulk-open', 'fa-file-arrow-up', canScan ? 'Upload a spreadsheet' : 'Upload a transcript', S.bulk.open, 'btn-small')}
             ${S.targets.length ? b('move-open', 'fa-right-left', 'Move to another programme', S.moving, 'btn-small') : ''}
         </div>`;
     }
@@ -654,16 +669,41 @@ function mount(opts) {
                 <div class="cr-head"><h4>Credited subjects</h4><span class="cr-count">${liveCredits().length}</span>${toolbar()}</div>
                 ${formBlock()}
                 ${bulkBlock()}
+                ${S.scan ? '<div data-cr-scan></div>' : ''}
                 ${moveBlock()}
                 ${creditRows()}
             </section>
             ${oldBlock()}
         </div>`;
+        // The scan panel keeps its own element, so a redraw of this card does not lose what was scanned or decided.
+        if (S.scan) container.querySelector('[data-cr-scan]')?.appendChild(S.scan);
+    }
+
+    /* "Scan a transcript": the panel of torscan.js, saving through the same function as the spreadsheet. */
+    function openScan() {
+        S.scan = document.createElement('div');
+        const box = S.scan;
+        const close = () => { if (S.scan === box) { S.scan = null; paint(); } };
+        globalThis.CurriculogicTorScan.mount({
+            host: box, subjects: () => S.subjects, student: () => S.student, onClose: close,
+            readTor: (body) => api.readTor(body), suggest: (code, title) => api.suggest(studentId, code, title),
+            save: async ({ origin, reason, items, syllabus }) => {
+                const res = await api.creditMany({ studentId, kind: 'school', origin: originOr(origin), reason: reasonOr(reason), items });
+                const bad = res?.failed ?? [];
+                say(`Credited ${res?.credited ?? 0} of ${items.length}.`
+                    + (bad.length ? ' Not credited: ' + bad.map(f => `${f.old_code} (${String(f.message).replace(/\.+$/, '')})`).join('; ') + '.' : '')
+                    + (syllabus.length ? ` Ask the student for the syllabus of: ${syllabus.join('; ')}.` : ''), bad.length > 0);
+                // The credits are saved: a failed reload must not look like a failed save, or they would be sent twice.
+                try { [S.credits, S.subjects] = await Promise.all([api.listCredits(studentId), api.listSubjects(studentId, S.student?.prospectus_id)]); }
+                catch { say(S.msg + ' Reload the page to see the new list.', bad.length > 0); }
+                changed();
+            },
+        });
     }
 
     /* Only one of the three panels is open at a time. */
     function closePanels() {
-        S.open = false; S.confirming = false; S.matches = null;
+        S.scan = null; S.open = false; S.confirming = false; S.matches = null;
         S.bulk = { open: false, stage: 'form', origin: '', reason: '', fileName: '', table: null, rows: [], error: '' };
         S.moving = false; S.moveConfirm = false; S.move = { prospectusId: '', reason: '' };
     }
@@ -784,6 +824,7 @@ function mount(opts) {
             say(''); paint();
             await run(async () => { S.matches = await api.suggest(studentId, o.code, o.title); });
         }
+        else if (k === 'scan-open') { const was = !!S.scan; closePanels(); say(''); if (!was) openScan(); paint(); }
         else if (k === 'bulk-open') { const was = S.bulk.open; closePanels(); if (!was) S.bulk.open = true; say(''); paint(); }
         else if (k === 'claim-dismiss') { S.dismissing = true; S.claimReason = ''; say(''); paint(); }
         else if (k === 'claim-dismiss-no') { S.dismissing = false; paint(); }
@@ -893,5 +934,5 @@ function mount(opts) {
     return { reload: load };
 }
 
-return { mount, supabaseApi, memoryApi, parseGrade, parseCsv, readCreditTable, autoPick, MAX_BULK, SAMPLE_ROWS, validateCredit, validateType, validateMove, creditLine, typeLabel, gradeOf, TYPES };
+return { originOk, reasonOk, BAD_REASON, mount, supabaseApi, memoryApi, parseGrade, parseCsv, readCreditTable, autoPick, MAX_BULK, SAMPLE_ROWS, validateCredit, validateType, validateMove, creditLine, typeLabel, gradeOf, TYPES };
 }));

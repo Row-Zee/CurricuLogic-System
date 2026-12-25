@@ -6630,7 +6630,8 @@ function mountCreditList(s, seq) {
     host.appendChild(box);   // a new box each time, so an earlier student's listeners are gone
     const sample = [{ id: 1, subject_id: 1, origin_kind: 'school', origin_name: 'Cebu Institute of Technology', old_code: 'IT 101', old_title: 'Introduction to Computing',
         grade_number: 1.75, reason: 'Transcript from the old school checked', credited_at: '2026-12-13T01:00:00Z', revoked_at: null, revoke_reason: null }];
-    C.mount({ api: PREVIEW ? C.memoryApi({ credits: sample, type: 'transferee' }) : C.supabaseApi(supabase), studentId: s.id, container: box, role: 'dept',
+    C.mount({ api: PREVIEW ? C.memoryApi({ type: 'transferee', tor: window.CurriculogicTorScan?.SAMPLE, subjects: window.CurriculogicTorScan?.SAMPLE_SUBJECTS,
+        credits: sample.map(c => ({ ...c, subject_id: 0, subject: { code: 'NSTP 101', title: 'National Service Training Program 1', units: 3 } })) }) : C.supabaseApi(supabase), studentId: s.id, container: box, role: 'dept',
         onChange: async () => {
             if (seq !== DETAIL_SEQ) return;
             const fresh = await fetchStudentById(s.id) ?? s;

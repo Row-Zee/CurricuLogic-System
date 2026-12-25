@@ -7,8 +7,8 @@ For the owner of `adriianne/CurricuLogic-System`, and for the Claude Code sessio
 | Fork and branch | `Row-Zee/CurricuLogic-System`, `dev-modifications` |
 | Started from | `adriianne/CurricuLogic-System` `main` at `b1920c7` (18 Dec 2026) |
 | Database scripts waiting | **1**, optional: `db/pending/fork_credit_pass_mark.sql` |
-| Edge functions changed | **None** |
-| Changes to how the app works | Subject credits (entry 2) |
+| Edge functions waiting | **1 new**: `analyze-tor` (entry 3), not deployed |
+| Changes to how the app works | Subject credits (entry 2); transcript scan, switched off (entry 3) |
 
 Nothing here has been applied to the live database. Taking any of it is optional.
 
@@ -20,10 +20,40 @@ any of it. Merging or pushing the code does not apply it either: the repository 
 | Script or edge function | What will be modified | Effect on existing data | Can it be undone? | Status |
 |---|---|---|---|---|
 | `db/pending/fork_credit_pass_mark.sql` | One check inside the function `_credit_subject_core`: a credit's grade may be 1.00 to 3.00, no longer up to 5.00 | None. Credits already saved with a failing grade stay; the script only counts them | Yes, `fork_credit_pass_mark_rollback.sql`, nothing is lost | Waiting, not applied |
+| `supabase/functions/analyze-tor` (new edge function) | No table, column, function or policy. It writes nothing; it only reads `department_staff` to check the caller | None by itself. When the Dean confirms, credits are saved by the existing `registrar_credit_many`, exactly as the spreadsheet upload does: rows in the credits table, the pairs in `subject_equivalent`, and a notice to the student | Delete the function. Credits are taken back with Revoke; the pairs stay remembered | Waiting, not deployed |
 
 ## Changes
 
 Newest first. Each entry is marked **CODE ONLY** or **DATABASE**.
+
+### 3. Scan a transcript, then approve or reject each subject (25 Dec 2026): CODE ONLY, needs a new EDGE FUNCTION, switched off
+
+- **What:** the Dean's Credits tab gets "Scan a transcript". It takes up to 8 phone photos (JPEG, PNG, HEIC/HEIF, WebP, AVIF)
+  or PDFs. Gemini lists the subjects with grade and units, leaving out school names, headings and totals, and suggests which
+  of our subjects each could count for. The page sorts them into Can be credited, Please check and Cannot be credited.
+  The Dean approves or rejects each one and confirms once. "Upload a transcript" is called "Upload a spreadsheet" when the scan is on.
+- **Who decides:** the AI only reads and describes. Fixed rules in `torscan.js` decide the pass mark, units, duplicates and
+  match strength (Strong, Possible, Weak, with the reasons listed). Strong needs the same title or a pair credited before,
+  and no doubt on any check. A doubtful line must be opened before it can be approved.
+- **What a subject is about:** each line opens a side-by-side comparison: what each subject usually covers, topics in
+  both, topics only in ours. This is the AI's general knowledge and is labelled so, because a transcript does not say what was
+  taught. "Ask for the syllabus" sets a line aside, and "Look up this subject" searches the web with the school, code and title only.
+- **Files:** `supabase/functions/analyze-tor/index.ts`, `supabase/functions/_shared/torjudge.mjs`,
+  `shared/js/records/torscan.js`, `shared/css/torscan.css`, `tests/torscan.test.mjs` (new); `credits.js`, `config.js`,
+  `departmentdashboard.html` and `.js`, `supabase/functions/README.md`.
+- **Try it without deploying:** open `features/department/departmentdashboard.html?preview`, a student, then Credits. The
+  results there are made up and no file is sent.
+- **Tested:** the test suite; the server function with a pretend Gemini; the preview page in a browser, computer and phone width.
+  **Not tested:** a real Gemini answer, so how well it reads real transcripts is unknown; a real HEIC photo; a real Supabase project.
+- **To switch it on, in this order:**
+  1. Agree with the school that transcripts may be sent to Google. On the free Gemini plan Google may keep and review them;
+     a paid plan has different terms. `features/auth/html/privacynotice.html` section 3 covers only Cura and needs a line about this.
+  2. Deploy `analyze-tor` with its three files (`supabase/functions/README.md`), JWT check on. It uses the existing `GEMINI_API_KEY`.
+  3. Set `TOR_SCAN: true` in `shared/js/app/config.js`.
+  4. Try several real transcripts from different schools and compare every line before relying on it.
+- **If the code is merged but the function is not deployed:** nothing changes while `TOR_SCAN` is false. If it is true, the scan shows an error.
+- **Limits:** rejected lines, the match strength and the scanned pages are not saved. No fixed limit on scans per day.
+- **To undo:** set `TOR_SCAN` to false, or revert the commit.
 
 ### 2. Subject credits: four fixes (25 Dec 2026): CODE ONLY, with one optional DATABASE script
 
@@ -66,12 +96,9 @@ Not built. From a review of `b1920c7` on 25 Dec 2026.
 
 ### Subject credits
 
-- **Read a transcript from a photo or PDF, then Approve or Reject each line.** The Gemini reader removed in `513ab55`
-  (`analyze-tor`, `_shared/torjudge.mjs`) is a good start. It can use the project's existing `GEMINI_API_KEY` secret, so no
-  new key is needed, but the edge function has to be deployed by the owner. Suggested: group lines as Can be credited,
-  Please check and Cannot be credited; let fixed rules, not the AI, decide the pass mark, units and duplicates; accept several
-  pages; read the units, which the old version ignored. **Question for the owner:** why was it removed? Transcripts hold
-  personal data and would be sent to Google, so the school should agree first.
+- **Our own subject descriptions.** `subject` has no description column, so the scan (entry 3) shows the AI's general one. An optional
+  description per subject, filled in by the Department, would make the comparison more reliable. It needs a database change.
+- **Keep the reason for a decision.** Saving rejected lines and the match strength would give an audit trail. It also needs a database change.
 - **Other grading scales** (85, B+) are refused in a transcript file. They need a conversion rule from the school.
 - **A wrong match is remembered.** Revoking a credit leaves its pair in `subject_equivalent`, which is then suggested for the
   next student. Offer "forget this match" when revoking.
