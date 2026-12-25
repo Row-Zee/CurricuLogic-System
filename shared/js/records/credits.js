@@ -256,7 +256,7 @@ function supabaseApi(sb) {
     return {
         async getStudent(id) {
             return need(await sb.from('university_student')
-                .select('id, first_name, last_name, student_type, previous_program, claimed_type, claimed_previous_program, declared_path, prospectus_id, program_id').eq('id', id).maybeSingle());
+                .select('id, first_name, last_name, student_type, previous_program, claimed_type, claimed_previous_program, declared_path, prospectus_id, program_id, year_level').eq('id', id).maybeSingle());
         },
         async listCredits(id) {
             return need(await sb.from('subject_credit')
@@ -285,6 +285,12 @@ function supabaseApi(sb) {
             }));
         },
         async revoke(creditId, reason) { return need(await sb.rpc('registrar_revoke_credit', { p_credit_id: creditId, p_reason: reason })); },
+        /* The remembered pair behind a credit (subject_equivalent), and forgetting it (db/163). */
+        async findMatch(c) {
+            const rows = need(await sb.from('subject_equivalent').select('id, old_title').eq('old_code', c.old_code).eq('subject_id', c.subject_id)) ?? [];
+            return rows.find(r => squash(r.old_title).toLowerCase() === squash(c.old_title).toLowerCase())?.id ?? null;
+        },
+        async forgetMatch(id) { return need(await sb.rpc('remove_subject_equivalent', { p_id: id })); },
         async askRevoke(creditId, note) { return need(await sb.rpc('dept_request_credit_revoke', { p_credit_id: creditId, p_note: note })); },
         async setType(id, type, previous, reason) {
             return need(await sb.rpc('registrar_set_student_type', {
@@ -345,7 +351,9 @@ function memoryApi(seed = {}) {
     const fail = (m) => { throw new Error(m); };
     return {
         state: st,
-        async getStudent() { return { id: 's1', student_type: st.type, previous_program: st.previous, claimed_type: st.claimed, claimed_previous_program: st.claimedPrevious, declared_path: st.path, prospectus_id: 1, program_id: 1 }; },
+        async getStudent() { return { id: 's1', student_type: st.type, previous_program: st.previous, claimed_type: st.claimed, claimed_previous_program: st.claimedPrevious, declared_path: st.path, prospectus_id: 1, program_id: 1, year_level: seed.year ?? 1 }; },
+        async findMatch(c) { return (seed.pairs ?? []).find(p => p.old_code === c.old_code && p.subject_id === c.subject_id)?.id ?? null; },
+        async forgetMatch(id) { seed.pairs = (seed.pairs ?? []).filter(p => p.id !== id); st.log.push('forget'); },
         async resolveClaim(id, accept, previous, reason) {
             if (!st.claimed) throw new Error('This student has nothing waiting to be confirmed.');
             if (accept) { st.type = st.claimed; st.previous = st.claimed === 'shiftee' ? (previous || st.claimedPrevious || null) : null; if (st.claimed === 'shiftee' && !st.previous) throw new Error('Name the programme the student shifted from.'); }
@@ -420,7 +428,7 @@ function mount(opts) {
         typeReason: '', dismissing: false, claimReason: '', claimPrev: '', oldOpen: null, asking: null, askNote: '', targets: [], old: [], moving: false, moveConfirm: false, move: { prospectusId: '', reason: '' },
         student: null, credits: [], subjects: [], matches: null, busy: false,
         form: { kind: 'school', origin: '', oldCode: '', oldTitle: '', number: '', subjectId: '', reason: '', oldSubjectId: '' },
-        open: false, confirming: false, revoking: null, revokeReason: '',
+        open: false, confirming: false, forget: null, revoking: null, revokeReason: '',
         type: 'regular', previous: '', count: null, msg: '', msgBad: false, loaded: false, loadError: '',
     };
 
@@ -697,6 +705,10 @@ function mount(opts) {
             ${claimBlock()}
             ${typeBlock()}
             <p class="msg ${S.msgBad ? 'bad' : 'ok'}" data-cr="msg" role="status">${esc(S.msg)}</p>
+            ${S.forget ? `<div class="cr-confirm" role="group" aria-label="The remembered match">
+                <p>The system still remembers that <b>${esc(S.forget.old_code)} ${esc(S.forget.old_title)}</b> counts for <b>${esc(S.forget.code)}</b>, and suggests it for other students. Was the match wrong?</p>
+                <div class="cr-actions"><button type="button" class="btn-small" data-cr="forget-yes"${S.busy ? ' disabled' : ''}>Forget this match</button>
+                    <button type="button" class="btn-small" data-cr="forget-no">Keep it</button></div></div>` : ''}
             <section class="cr-section">
                 <div class="cr-head"><h4>Credited subjects</h4><span class="cr-count">${liveCredits().length}</span>${toolbar()}</div>
                 ${formBlock()}
@@ -879,7 +891,10 @@ function mount(opts) {
                 say(`${name ? name.code + ' was' : 'The subject was'} credited. It now counts as passed.`);
                 changed();
             });
-        } else if (k === 'revoke') { S.revoking = Number(btn.dataset.id); S.revokeReason = ''; say(''); paint(); }
+        } else if (k === 'forget-no') { S.forget = null; paint(); }
+        else if (k === 'forget-yes') {
+            await run(async () => { const f = S.forget; await api.forgetMatch(f.id); S.forget = null; say(`Forgotten: ${f.old_code} is no longer suggested for ${f.code}.`); });
+        } else if (k === 'revoke') { S.forget = null; S.revoking = Number(btn.dataset.id); S.revokeReason = ''; say(''); paint(); }
         else if (k === 'revoke-no') { S.revoking = null; paint(); }
         else if (k === 'carry') {
             const o = S.old.find(x => String(x.subject_id) === String(btn.dataset.id)); if (!o) return;
@@ -986,11 +1001,16 @@ function mount(opts) {
             const why = squash(S.revokeReason);
             if (!reasonOk(why)) { say(BAD_REASON, true); paint(); return; }
             await run(async () => {
+                const gone = S.credits.find(c => c.id === S.revoking);
                 await api.revoke(S.revoking, reasonOr(why));
                 S.revoking = null; S.revokeReason = '';
                 [S.credits, S.subjects] = await Promise.all([api.listCredits(studentId), api.listSubjects(studentId, S.student?.prospectus_id)]);
                 refreshUpload();
-                say('The credit was taken back. The subject no longer counts as passed.');
+                // The credit is already taken back: a failed look-up here only leaves out the reminder.
+                const [now, pair] = await Promise.all([api.getStudent(studentId).catch(() => null), gone && api.findMatch ? api.findMatch(gone).catch(() => null) : null]);
+                S.forget = pair ? { id: pair, old_code: gone.old_code, old_title: gone.old_title, code: gone.subject?.code ?? 'the subject' } : null;
+                say('The credit was taken back. The subject no longer counts as passed.'
+                    + (Number(now?.year_level) > 1 ? ` The year level stays at ${Number(now.year_level)}: it goes up by itself but never down. Check that it is still right.` : ''));
                 changed();
             });
         }

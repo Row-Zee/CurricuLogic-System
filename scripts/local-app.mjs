@@ -18,7 +18,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUSY_MESSAGE, callGeminiHedged, DEFAULT_MODELS } from '../supabase/functions/_shared/geminicall.mjs';
-import { checkFiles, cleanSubjects, MAX_BASE64_CHARS, promptFor, readAnswer, textOf, worth } from '../supabase/functions/_shared/torjudge.mjs';
+import { checkFiles, cleanSubjects, failureMessage, MAX_BASE64_CHARS, promptFor, readAnswer, textOf, worth } from '../supabase/functions/_shared/torjudge.mjs';
 import { readWithWindows, WORDING } from './localreader/windowsreader.mjs';
 
 const GEMINI = process.argv.includes('--gemini');
@@ -80,7 +80,7 @@ async function scan(req) {
     });
     if (!call.ok) {
         console.error('Scan failed:', call.detail);
-        return [call.busy ? 503 : 502, { error: call.busy ? BUSY_MESSAGE : 'The AI could not read the transcript. Try a clearer photo, or fewer pages.' }];
+        return [call.busy ? 503 : 502, { error: failureMessage(call, BUSY_MESSAGE) }];
     }
     const { ok, ...answer } = readAnswer(textOf(call.data), list);
     console.log(`Scan answered by ${call.model}; lines: ${answer.lines?.length ?? 0}`);       // never what was read

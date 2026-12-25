@@ -9,7 +9,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { BUSY_MESSAGE, callGeminiHedged, DEFAULT_MODELS } from "./geminicall.mjs";
-import { checkFiles, cleanSubjects, MAX_BASE64_CHARS, promptFor, readAnswer, textOf, worth } from "./torjudge.mjs";
+import { checkFiles, cleanSubjects, failureMessage, MAX_BASE64_CHARS, promptFor, readAnswer, textOf, worth } from "./torjudge.mjs";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -80,7 +80,7 @@ serve(async (req) => {
     });
     if (!call.ok) {
       console.error("Giving up:", call.detail);
-      return reply(call.busy ? 503 : 502, { error: call.busy ? BUSY_MESSAGE : "The AI could not read the transcript. Try a clearer photo, or fewer pages." });
+      return reply(call.busy ? 503 : 502, { error: failureMessage(call, BUSY_MESSAGE) });
     }
     // Never log what was read: it is a student's record.
     const { ok, ...answer } = readAnswer(textOf(call.data), list) as { ok: boolean; error?: string; lines?: unknown[] };

@@ -6,10 +6,9 @@ For the owner of `adriianne/CurricuLogic-System`, and for the Claude Code sessio
 |---|---|
 | Fork and branch | `Row-Zee/CurricuLogic-System`, `dev-modifications` |
 | Started from | `adriianne/CurricuLogic-System` `main` at `b1920c7` (18 Dec 2026) |
-| Database scripts waiting | **1**, optional: `db/pending/fork_credit_pass_mark.sql` |
+| Database scripts waiting | **2**, optional: `db/pending/fork_credit_pass_mark.sql`, `db/pending/fork_dean_student_report.sql` |
 | Edge functions waiting | **1 new**: `analyze-tor` (entry 3), not deployed |
-| Changes to how the app works | Subject credits (entry 2); transcript scan, switched off (entry 3); upload tells file types apart (entry 4). Entry 5 is a developer tool only; one upload button (entry 6) |
-| **To add next** | Four things that do not connect, and one open report: see "To add next" under Recommendations |
+| Changes to how the app works | Subject credits (entry 2); transcript scan, switched off (entry 3); upload tells file types apart (entry 4). Entry 5 is a developer tool only; one upload button (entry 6); parts that did not connect (entry 7) |
 
 Nothing here has been applied to the live database. Taking any of it is optional.
 
@@ -21,11 +20,32 @@ any of it. Merging or pushing the code does not apply it either: the repository 
 | Script or edge function | What will be modified | Effect on existing data | Can it be undone? | Status |
 |---|---|---|---|---|
 | `db/pending/fork_credit_pass_mark.sql` | One check inside the function `_credit_subject_core`: a credit's grade may be 1.00 to 3.00, no longer up to 5.00 | None. Credits already saved with a failing grade stay; the script only counts them | Yes, `fork_credit_pass_mark_rollback.sql`, nothing is lost | Waiting, not applied |
+| `db/pending/fork_dean_student_report.sql` | One condition inside the function `log_report_export`: the Dean may log a student report | None | Yes, `fork_dean_student_report_rollback.sql`, nothing is lost | Waiting, not applied (entry 7) |
 | `supabase/functions/analyze-tor` (new edge function) | No table, column, function or policy. It writes nothing; it only reads `department_staff` to check the caller | None by itself. When the Dean confirms, credits are saved by the existing `registrar_credit_many`, exactly as the spreadsheet upload does: rows in the credits table, the pairs in `subject_equivalent`, and a notice to the student | Delete the function. Credits are taken back with Revoke; the pairs stay remembered | Waiting, not deployed |
 
 ## Changes
 
 Newest first. Each entry is marked **CODE ONLY** or **DATABASE**.
+
+### 7. Parts that did not connect (26 Dec 2026): CODE ONLY
+
+- **What:**
+  1. **Notices for the Dean and the Registrar.** The database already wrote them (`_credit_tell`, db/150 and 151), but only the student page showed
+     any. Both dashboards now have a "Notices" card with the latest 10 and "Mark all read", checked once a minute.
+  2. **After a credit is revoked** the page says that the year level does not go down by itself, when it is above 1. The rule of db/120 is not changed.
+  3. **Forget a wrong match.** After a revoke, the remembered pair can be removed there. It uses `remove_subject_equivalent` (db/163), which exists.
+  4. **Grade upload:** a grade for a credited subject said "Already passed null". It now says "Already credited".
+  5. The Dean's credits card says "added by the Dean or the Registrar".
+  6. **The scan** no longer says "Try a clearer photo" when the Gemini credit is used up or the key is refused (401, 402, 403).
+- **Left out, needs a decision:** the student report on the Dean's student page. `log_report_export` (db/122) refuses it from the Dean, so an export
+  would leave no log line. If the Dean may export it: run `db/pending/fork_dean_student_report.sql` first, then add `<div class="report-bar" id="detail-report"></div>`
+  under `detail-pills` and mount `StudentReport` as `registrardashboard.js` does.
+- **Database:** nothing to run for the parts above. The card uses the existing rules on `notification`: they are named for students, but let every signed-in person read
+  and update their own rows. If they are ever limited to students, the card stops working.
+- **Files:** `shared/js/app/staffnotices.js`, `tests/staffnotices.test.mjs` (new); the Department and Registrar dashboards, `shared/js/records/credits.js`,
+  `supabase/functions/_shared/torjudge.mjs`, `supabase/functions/analyze-tor/index.ts`, `scripts/local-app.mjs`.
+- **Tested:** the test suite, and both dashboards in the preview in a browser. **Not tested:** signed in to the live system.
+- **To bring in:** merge normally. **To undo:** revert the commit.
 
 ### 6. One "Upload a transcript" button for every kind of file (25 Dec 2026): CODE ONLY
 
@@ -146,36 +166,6 @@ Newest first. Each entry is marked **CODE ONLY** or **DATABASE**.
 ## Recommendations
 
 Not built. From a review of `b1920c7` on 25 Dec 2026.
-
-### To add next: things that do not connect
-
-For the Claude Code session working with the repository owner. The fork has **not** made these changes. Ask the owner before starting.
-
-1. **The Dean's credits card names only the Registrar** (code only). `features/department/departmentdashboard.html`, the card note "Subjects passed
-   somewhere else, added by the Registrar". The Dean can add them too since db/163. Suggested: "added by the Dean or the Registrar".
-2. **The Dean cannot print the student report** (code only). Registrar and Faculty have `<div class="report-bar" id="detail-report">` and call
-   `StudentReport.mount` in `renderStudentProgress`. The Dean's page loads `studentreport.js` but has neither. Add both, as in `facultydashboard`.
-   Check first that this was not left out on purpose.
-3. **Used-up Gemini credit looks like a bad photo** (code, and the edge function when it is deployed). Google answers 402 "prepayment credits are
-   depleted", and the scan says "Try a clearer photo, or fewer pages". `callGeminiHedged` already returns the
-   status, so where `call.ok` is false, check `call.status === 402` and say that the AI service is not available now and the administrator should
-   check it. Change `supabase/functions/analyze-tor/index.ts` and `scripts/local-app.mjs` together.
-4. **A wrong match is remembered** (DATABASE, needs a proposal first). Revoking a credit leaves its pair in `subject_equivalent`, which is then
-   suggested for the next student. Offer "forget this match" when revoking. Removing the pair probably needs a new database function: write it
-   as a script in `db/pending/`, do not run it.
-
-**Reported, cause not found: "credited grades do not show in the student's academic progress".** The page where it was seen is not known yet.
-Read in the code only, not on the live database: a saved credit is a PASSED row in `academic_record` (`_credit_subject_core`), the trigger of db/096
-verifies the record, and the Academic record, Prospectus, Profile progress, year level and the staff progress cards all count it. So check, in this order:
-
-- **Entry 2 is not merged on `main`.** There, an open student page does not pick up a credit until it is reloaded, and nothing says "Credited".
-  Merging entry 2 is the fix for that.
-- Students see "Credited", never the number (1.75). This is on purpose for all grades: see the comment above `RECORD_FILTERS` in
-  `features/student/studentdashboard.js`. Showing the number is a decision for the owner and the school.
-- "Approved" in the scan saves nothing until "Credit subjects" and "Yes, credit them" are pressed.
-- Pages opened with `?preview` always show made-up data.
-- If it still happens, look (read only) for the student's rows in `academic_record` with `record_source = 'credited'`, and at `record_verified`,
-  `is_approved` and `prospectus_id` in `university_student`. The student page shows no progress while `record_verified` is false.
 
 ### Subject credits
 

@@ -222,6 +222,15 @@
     </section>
     </div>
 
+    <section class="card" id="notices-card">
+        <div class="card-head">
+            <span class="card-title">Notices</span>
+            <span class="card-note" id="notices-note"></span>
+            <button class="btn-link" id="notices-read" type="button" hidden>Mark all read</button>
+        </div>
+        <div class="card-body" id="notices-body"><p class="dim">Loading.</p></div>
+    </section>
+
     <section class="card" id="demand-card">
         <div class="card-head">
             <span class="card-title">Section demand</span>
@@ -1056,7 +1065,7 @@
                 <section class="card" id="detail-credit-card" role="tabpanel" aria-labelledby="tab-credits" hidden>
                     <div class="card-head">
                         <span class="card-title">Credited subjects</span>
-                        <span class="card-note">Subjects passed somewhere else, added by the Registrar</span>
+                        <span class="card-note">Subjects passed somewhere else, added by the Dean or the Registrar</span>
                     </div>
                     <div class="card-body" id="detail-credit-body"></div>
                 </section>
@@ -1339,6 +1348,8 @@
 <script src="../../shared/js/schedule/overloadlist.js"></script>
 <script src="../../shared/js/schedule/requesthistory.js"></script>
 <script src="../../shared/js/app/onboarding.js"></script>
+<script src="../../shared/js/app/autorefresh.js"></script>
+<script src="../../shared/js/app/staffnotices.js"></script>
 <script src="departmentdashboard.js"></script>
 </body>
 </html>

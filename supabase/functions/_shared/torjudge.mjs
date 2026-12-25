@@ -76,6 +76,12 @@ export function readAnswer(text, subjects) {
     return { ok: true, school, studentName: cut(a?.student_name, 120), scale: SCALES.includes(a?.grade_scale) ? a.grade_scale : 'unknown', lines, leftOut };
 }
 
+/** What to tell the person when the AI gave no answer. A used-up credit or a refused key is not the photo's fault. */
+export function failureMessage(call, busyMessage) {
+    if ([401, 402, 403].includes(call?.status)) return 'The AI service is not available right now. This is not about your photo. Ask the administrator to check the AI account, or use an Excel or CSV file.';
+    return call?.busy ? busyMessage : 'The AI could not read the transcript. Try a clearer photo, or fewer pages.';
+}
+
 /** What an answer is worth to callGeminiHedged. */
 export function worth(data, subjects) {
     const t = textOf(data);

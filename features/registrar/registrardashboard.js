@@ -2734,6 +2734,9 @@ function startProfileExtras(user) {
     });
 }
 
+/* Notices written to this account by the database (shared/js/app/staffnotices.js). */
+const mountNotices = () => window.StaffNotices?.mount({ supabase: PREVIEW ? null : supabase, userId: AUTH_UID, body: $('notices-body'), note: $('notices-note'), button: $('notices-read') });
+
 (async function init() {
 
     if (previewRequested()) {
@@ -2742,6 +2745,7 @@ function startProfileExtras(user) {
         REGISTRAR_ID = PREVIEW_REGISTRAR.id;
         document.body.classList.add('is-preview');
         renderProfile(REGISTRAR, PREVIEW_REGISTRAR.email);
+        mountNotices();
         startProfileExtras(null);
         renderNotice(REGISTRAR);
         paintProgramField();
@@ -2801,6 +2805,7 @@ function startProfileExtras(user) {
     startProfileExtras(session.user);
     renderNotice(staff);
     window.CurriculogicForcePassword?.run(supabase, 'registrar');
+    mountNotices();
 
     // Looked up, not typed: each student's line names their own degree.
     await window.CurriculogicPrograms?.load(supabase);

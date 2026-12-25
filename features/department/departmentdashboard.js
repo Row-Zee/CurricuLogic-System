@@ -5699,6 +5699,8 @@ function renderGradePreview(ok, bad, fileName, passing) {
     const warned = ok.filter(r => r.name_warning);
     const changes = window.GradeFile.summarizeChanges(ok);
     const repeats = ok.filter(r => r.repeat);
+    // a credited subject has no school year or term
+    const passedWhen = (p) => (p.year == null ? 'credited from another school or programme' : `passed in ${p.year} ${termName[p.term] ?? ''}`.trim());
     const termName = { 1: '1st Sem', 2: '2nd Sem', 3: 'Summer' };
 
     // Outcome breakdown — the strip's four values.
@@ -5776,7 +5778,7 @@ function renderGradePreview(ok, bad, fileName, passing) {
                 <div>
                     <strong>${repeats.length} grade${repeats.length > 1 ? 's are' : ' is'} for a subject the student already passed</strong>
                     ${repeats.slice(0, 5).map(r =>
-                        `<span class="dim">Line ${r.line}: ${escapeHtml(r.student.first_name)} ${escapeHtml(r.student.last_name)}, ${escapeHtml(r.subject.code)}, passed in ${r.repeat.year} ${termName[r.repeat.term] ?? ''}${r.repeat.grade_points == null ? '' : ' (' + Number(r.repeat.grade_points).toFixed(2) + ')'}</span>`
+                        `<span class="dim">Line ${r.line}: ${escapeHtml(r.student.first_name)} ${escapeHtml(r.student.last_name)}, ${escapeHtml(r.subject.code)}, ${passedWhen(r.repeat)}${r.repeat.grade_points == null ? '' : ' (' + Number(r.repeat.grade_points).toFixed(2) + ')'}</span>`
                     ).join('<br>')}
                     ${repeats.length > 5 ? `<span class="dim">and ${repeats.length - 5} more</span>` : ''}
                     <span class="dim">A retake of a failed subject is normal, but this often means the file was uploaded under the wrong term. Check the term above. These rows are still accepted if you submit.</span>
@@ -5837,7 +5839,7 @@ function renderGradePreview(ok, bad, fileName, passing) {
                                 : r.change === 'changed'
                                     ? `<span class="pill bad">Correction</span> <span class="dim">was ${r.prev?.grade_points == null ? '\u2014' : Number(r.prev.grade_points).toFixed(2)} ${escapeHtml(r.prev?.status ?? '')}</span>`
                                     : '<span class="pill info">New</span>' + (r.repeat
-                                        ? ` <span class="pill waiting" title="Already passed in ${r.repeat.year} ${termName[r.repeat.term] ?? ''}">Already passed ${r.repeat.year}</span>`
+                                        ? ` <span class="pill waiting" title="${r.repeat.year == null ? 'Already credited from another school or programme' : `Already ${passedWhen(r.repeat)}`}">${r.repeat.year == null ? 'Already credited' : `Already passed ${r.repeat.year}`}</span>`
                                         : '')}</td>
                         </tr>
                     `).join('')}</tbody>
@@ -7504,6 +7506,9 @@ function startProfileExtras(user) {
     });
 }
 
+/* Notices written to this account by the database (shared/js/app/staffnotices.js). */
+const mountNotices = () => window.StaffNotices?.mount({ supabase: PREVIEW ? null : supabase, userId: AUTH_UID, body: $('notices-body'), note: $('notices-note'), button: $('notices-read') });
+
 (async function init() {
 
     if (previewRequested()) {
@@ -7514,6 +7519,7 @@ function startProfileExtras(user) {
         renderProfile(STAFF, PREVIEW_STAFF.email);
         startProfileExtras(null);
         renderNotice(STAFF);
+        mountNotices();
         await loadReadiness();
         await loadCurriculum();
         route();
@@ -7569,6 +7575,7 @@ function startProfileExtras(user) {
     fillProfileForm(staff);
     renderNotice(staff);
     window.CurriculogicForcePassword?.run(supabase, 'department');
+    mountNotices();
 
     // Programme names are looked up, not typed. The working programme has to
     // be known before anything reads a version or counts a schedule.
