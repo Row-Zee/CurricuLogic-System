@@ -9,6 +9,7 @@ For the owner of `adriianne/CurricuLogic-System`, and for the Claude Code sessio
 | Database scripts waiting | **1**, optional: `db/pending/fork_credit_pass_mark.sql` |
 | Edge functions waiting | **1 new**: `analyze-tor` (entry 3), not deployed |
 | Changes to how the app works | Subject credits (entry 2); transcript scan, switched off (entry 3); upload tells file types apart (entry 4). Entry 5 is a developer tool only; one upload button (entry 6) |
+| **To add next** | Four things that do not connect, and one open report: see "To add next" under Recommendations |
 
 Nothing here has been applied to the live database. Taking any of it is optional.
 
@@ -146,20 +147,47 @@ Newest first. Each entry is marked **CODE ONLY** or **DATABASE**.
 
 Not built. From a review of `b1920c7` on 25 Dec 2026.
 
+### To add next: things that do not connect
+
+For the Claude Code session working with the repository owner. The fork has **not** made these changes. Ask the owner before starting.
+
+1. **The Dean's credits card names only the Registrar** (code only). `features/department/departmentdashboard.html`, the card note "Subjects passed
+   somewhere else, added by the Registrar". The Dean can add them too since db/163. Suggested: "added by the Dean or the Registrar".
+2. **The Dean cannot print the student report** (code only). Registrar and Faculty have `<div class="report-bar" id="detail-report">` and call
+   `StudentReport.mount` in `renderStudentProgress`. The Dean's page loads `studentreport.js` but has neither. Add both, as in `facultydashboard`.
+   Check first that this was not left out on purpose.
+3. **Used-up Gemini credit looks like a bad photo** (code, and the edge function when it is deployed). Google answers 402 "prepayment credits are
+   depleted", and the scan says "Try a clearer photo, or fewer pages". `callGeminiHedged` already returns the
+   status, so where `call.ok` is false, check `call.status === 402` and say that the AI service is not available now and the administrator should
+   check it. Change `supabase/functions/analyze-tor/index.ts` and `scripts/local-app.mjs` together.
+4. **A wrong match is remembered** (DATABASE, needs a proposal first). Revoking a credit leaves its pair in `subject_equivalent`, which is then
+   suggested for the next student. Offer "forget this match" when revoking. Removing the pair probably needs a new database function: write it
+   as a script in `db/pending/`, do not run it.
+
+**Reported, cause not found: "credited grades do not show in the student's academic progress".** The page where it was seen is not known yet.
+Read in the code only, not on the live database: a saved credit is a PASSED row in `academic_record` (`_credit_subject_core`), the trigger of db/096
+verifies the record, and the Academic record, Prospectus, Profile progress, year level and the staff progress cards all count it. So check, in this order:
+
+- **Entry 2 is not merged on `main`.** There, an open student page does not pick up a credit until it is reloaded, and nothing says "Credited".
+  Merging entry 2 is the fix for that.
+- Students see "Credited", never the number (1.75). This is on purpose for all grades: see the comment above `RECORD_FILTERS` in
+  `features/student/studentdashboard.js`. Showing the number is a decision for the owner and the school.
+- "Approved" in the scan saves nothing until "Credit subjects" and "Yes, credit them" are pressed.
+- Pages opened with `?preview` always show made-up data.
+- If it still happens, look (read only) for the student's rows in `academic_record` with `record_source = 'credited'`, and at `record_verified`,
+  `is_approved` and `prospectus_id` in `university_student`. The student page shows no progress while `record_verified` is false.
+
 ### Subject credits
 
 - **Our own subject descriptions.** `subject` has no description column, so the scan (entry 3) shows the AI's general one. An optional
   description per subject, filled in by the Department, would make the comparison more reliable. It needs a database change.
 - **Keep the reason for a decision.** Saving rejected lines and the match strength would give an audit trail. It also needs a database change.
 - **Other grading scales** (85, B+) are refused in a transcript file. They need a conversion rule from the school.
-- **A wrong match is remembered.** Revoking a credit leaves its pair in `subject_equivalent`, which is then suggested for the
-  next student. Offer "forget this match" when revoking.
 - **Checking a file** asks about one line at a time, and a failed lookup looks like "no match" (`credits.js`, `bulk-check`).
 
 ### UI and UX, for later
 
 - Dean's student page: the credits sit below three large cards, and the heading "Credited subjects" appears twice.
-- The same card says credits are "added by the Registrar", but the Dean can add them too (db/163).
 - Registrar's student list: the Transferee, Returnee and "Says: ..." tags stretch across the row.
 - Names differ between roles: "Curriculum" (Registrar) and "Prospectus" (others); "Unit Load Request" could be clearer.
 - Grade upload: long instructions; short steps with a "Learn more" would read faster.
