@@ -12,6 +12,15 @@ For the owner of `adriianne/CurricuLogic-System`, and for the Claude Code sessio
 
 Nothing here has been applied to the live database. Taking any of it is optional.
 
+## What will change in the database
+
+Everything the live database would gain, change or lose if the waiting work here is applied. The fork never applies
+any of it. Merging or pushing the code does not apply it either: the repository owner runs each script by hand.
+
+| Script or edge function | What will be modified | Effect on existing data | Can it be undone? | Status |
+|---|---|---|---|---|
+| None yet | | | | |
+
 ## Changes
 
 Newest first. Each entry is marked **CODE ONLY** or **DATABASE**.
@@ -62,7 +71,7 @@ If `main` is connected to Vercel, pushing it may publish the site straight away,
 - **To bring in:**
 - **To undo:**
 
-DATABASE entries also need:
+DATABASE entries also need a row in "What will change in the database", and:
 - **Script:** db/pending/fork_<name>.sql
 - **What changes in the database:** tables, columns, functions, policies
 - **Effect on existing data:** what is changed or could be lost

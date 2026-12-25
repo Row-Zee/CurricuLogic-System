@@ -22,6 +22,9 @@ This branch comes from a fork (`Row-Zee/CurricuLogic-System`, branch `dev-modifi
 
 ## When working on the fork
 
+- **Never write to the live database.** Do not run SQL on it, deploy edge functions to it, or save, upload or
+  delete through the running app while it points at the live project. Write the change as a pending script and
+  list it in `docs/HANDOFF.md` under "What will change in the database" instead.
 - Record every change in `docs/HANDOFF.md` in the same commit.
 - Put database scripts in `db/pending/`, following its README. Do not take a number in `db/`.
 - Code that needs a pending script stays switched off by default and must work without it.
