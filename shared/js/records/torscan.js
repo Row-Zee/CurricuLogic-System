@@ -11,6 +11,7 @@
 //     suggest(code, title) -> matches of suggest_credit_matches (db/150)
 //     files, school, reason                                               optional: what was already chosen or typed
 //     onSheet(file)                                                       a spreadsheet was chosen here: the upload form takes it
+//   ui.started() is true when closing would lose something; ui.refresh() after a subject was credited or taken back outside this panel
 //     save({ origin, reason, items }) -> { credited, failed: [{ old_code, message }] }
 //
 // WHO DECIDES WHAT: the AI reads the page and says what two subjects usually cover. The pass mark, the units, the match strength
@@ -132,7 +133,7 @@ function assess(row, { subjects, scale }) {
     const grade = readGrade(row, scale);
     const out = { ...row, grade, ours, checks: [], level: null, group: 'cannot', why: '' };
     if (grade.state === 'fail') return { ...out, why: grade.note };
-    if (!ours) return { ...out, why: 'No subject left in this curriculum seems to match.' };
+    if (!ours) return { ...out, why: row.subjectId ? 'The subject it matched is already credited.' : 'No subject left in this curriculum seems to match.' };
 
     const add = (mark, text) => out.checks.push({ mark, text });
     const paired = (row.matches ?? []).some((m) => String(m.subject_id) === String(ours.id) && m.why === 'Paired before');
@@ -237,14 +238,14 @@ function mount(opts) {
 
     function filesView() {
         return `
-        <p class="ts-lead">Add clear photos of every page, or a PDF. The AI reads the subjects, grades and units. You decide what is credited.</p>
-        <label class="ts-drop${S.busy ? ' is-busy' : ''}"><i class="fa-solid fa-camera" aria-hidden="true"></i>
-            <b>${S.files.length ? 'Add another page' : 'Choose photos or a PDF'}</b><span>iPhone or Android photos, screenshots or a PDF, up to ${MAX_FILES} files</span>
-            <input type="file" multiple accept="${ACCEPT}" data-ts="files" aria-label="Choose photos or a PDF"${S.busy ? ' disabled' : ''}></label>
+        <p class="ts-lead">Accepted files: JPG, PNG, HEIC, WebP, GIF, BMP, AVIF, PDF, Excel (.xlsx, .xls) and CSV.</p>
+        <label class="ts-drop${S.busy ? ' is-busy' : ''}"><i class="fa-solid fa-upload" aria-hidden="true"></i>
+            <b>${S.files.length ? 'Add another page' : 'Choose a file'}</b>
+            <input type="file" multiple accept="${ACCEPT}" data-ts="files" aria-label="Choose photos, a PDF, or an Excel or CSV file"${S.busy ? ' disabled' : ''}></label>
         ${S.files.length ? `<ul class="ts-files">${S.files.map((f, i) => `
             <li>${f.url && f.mimeType !== 'application/pdf' ? `<img src="${esc(f.url)}" alt="">` : `<i class="fa-solid ${f.mimeType === 'application/pdf' ? 'fa-file-pdf' : 'fa-image'}" aria-hidden="true"></i>`}
                 <span>${esc(f.name)}</span><button type="button" class="cr-x" data-ts="drop" data-i="${i}" aria-label="Remove ${esc(f.name)}">&times;</button></li>`).join('')}</ul>` : ''}
-        <p class="cr-note"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> The pages are sent to Google Gemini to be read. Cover the address, birth date and ID number first.</p>
+        <p class="cr-note"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Photos and PDFs are sent to Google Gemini to be read. Cover the address, birth date and ID number first.</p>
         <div class="cr-actions"><button type="button" class="btn-accent" data-ts="read"${S.files.length && !S.busy ? '' : ' disabled'}>Read the transcript</button>
             <button type="button" class="btn-small" data-ts="close">Cancel</button></div>`;
     }
@@ -344,8 +345,8 @@ function mount(opts) {
         const back = at && host.contains?.(at) && at.dataset?.ts ? `[data-ts="${at.dataset.ts}"]${at.dataset.i != null ? `[data-i="${at.dataset.i}"]` : ''}` : '';
         const step = S.stage === 'files' ? 1 : S.stage === 'review' ? 2 : 3;
         host.innerHTML = `<div class="cr-form cr-panel ts">
-            <div class="cr-panel-head"><div><h4>${S.stage === 'files' ? 'Scan a transcript' : 'Review the transcript'}</h4></div><button type="button" class="cr-x" data-ts="close" aria-label="Close">&times;</button></div>
-            <ol class="cr-steps" aria-label="Steps">${['Scan', 'Review', 'Confirm'].map((s, i) => `<li class="${i + 1 === step ? 'on' : i + 1 < step ? 'done' : ''}"${i + 1 === step ? ' aria-current="step"' : ''}><b>${i + 1}</b>${s}</li>`).join('')}</ol>
+            <div class="cr-panel-head"><div><h4>${S.stage === 'files' ? 'Upload a transcript' : 'Review the transcript'}</h4></div><button type="button" class="cr-x" data-ts="close" aria-label="Close">&times;</button></div>
+            <ol class="cr-steps" aria-label="Steps">${['File', 'Review', 'Confirm'].map((s, i) => `<li class="${i + 1 === step ? 'on' : i + 1 < step ? 'done' : ''}"${i + 1 === step ? ' aria-current="step"' : ''}><b>${i + 1}</b>${s}</li>`).join('')}</ol>
             ${S.error ? `<p class="msg bad" role="alert">${esc(S.error)}</p>` : ''}
             ${S.busy ? `<p class="ts-busy" role="status"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> ${esc(S.busy)}</p>` : ''}
             ${S.stage === 'files' ? filesView() : reviewView()}</div>`;
@@ -448,9 +449,18 @@ function mount(opts) {
         paint();
     });
 
+    const started = () => !S.dead && !!(S.busy || S.files.length || S.rows.length || squash(S.school) || squash(S.reason));
+    /* The subjects left have changed: a line whose subject is gone loses its approval, so it cannot come back unseen. */
+    function refresh() {
+        const left = new Set(subjects().map((s) => String(s.id)));
+        for (const r of S.rows) if (r.subjectId && !left.has(String(r.subjectId))) r.decision = null;
+        if (S.stage === 'confirm' && !S.busy) S.stage = 'review';
+        paint();
+    }
+
     paint();
     if (opts.files?.length) addFiles([...opts.files]);
-    return { state: S, rows };
+    return { state: S, rows, started, refresh };
 }
 
 /* What the preview page shows instead of a real answer (no file leaves the computer there). Ids are the preview's own subjects. */

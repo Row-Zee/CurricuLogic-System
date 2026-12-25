@@ -8,7 +8,7 @@ For the owner of `adriianne/CurricuLogic-System`, and for the Claude Code sessio
 | Started from | `adriianne/CurricuLogic-System` `main` at `b1920c7` (18 Dec 2026) |
 | Database scripts waiting | **1**, optional: `db/pending/fork_credit_pass_mark.sql` |
 | Edge functions waiting | **1 new**: `analyze-tor` (entry 3), not deployed |
-| Changes to how the app works | Subject credits (entry 2); transcript scan, switched off (entry 3); upload tells file types apart (entry 4) |
+| Changes to how the app works | Subject credits (entry 2); transcript scan, switched off (entry 3); upload tells file types apart (entry 4). Entry 5 is a developer tool only; one upload button (entry 6) |
 
 Nothing here has been applied to the live database. Taking any of it is optional.
 
@@ -25,6 +25,43 @@ any of it. Merging or pushing the code does not apply it either: the repository 
 ## Changes
 
 Newest first. Each entry is marked **CODE ONLY** or **DATABASE**.
+
+### 6. One "Upload a transcript" button for every kind of file (25 Dec 2026): CODE ONLY
+
+- **What:** with the scan on, "Scan a transcript" and "Upload a spreadsheet" are now one button, "Upload a transcript". Photos and PDFs are read
+  there; one Excel or CSV file goes on to the spreadsheet form. The accepted files are listed in entry 5. The sample template is now in
+  "Credit a subject", which is the way to type subjects by hand.
+- **Nothing is lost:** "Credit a subject" opens above a transcript that was started, and the transcript stays with its decisions when that form is
+  closed or "Upload a transcript" is pressed again. Only its own Cancel or X removes it. A subject credited by hand leaves the transcript's list.
+  This also holds for the Registrar's spreadsheet form.
+- **With the scan off** (`TOR_SCAN: false`, as delivered) **and for the Registrar:** the button takes only Excel and CSV.
+- **Files:** `shared/js/records/credits.js`, `shared/js/records/torscan.js`, `scripts/localreader/windowsreader.mjs`, `tests/transcriptupload.test.mjs`.
+- **Tested:** the test suite, and the preview page in a browser with a photo and a CSV.
+- **To bring in:** merge normally. **To undo:** revert the commit.
+
+### 5. The local app reads transcripts without a Gemini key (25 Dec 2026): CODE ONLY, a tool for developers
+
+- **What:** `node scripts/local-app.mjs` (entry 4) now reads photos and PDFs with the text recognition built into Windows, so nothing is
+  uploaded and no key is needed. `--gemini` uses Gemini as before.
+- **It uses the live database:** sign in with a real account. Reading a transcript saves nothing, but confirming credits saves real rows
+  through `registrar_credit_many`. No table, column, function or policy is changed.
+- **Files it accepts** (known by their content, not their name):
+
+  | File | What happens |
+  |---|---|
+  | JPEG, PNG, WebP, GIF, BMP, AVIF | Read as a photo |
+  | HEIC, HEIF (iPhone) | Read as a photo. The computer needs Microsoft's HEIF and HEVC extensions when the browser cannot open them |
+  | PDF, also a scanned one | Each page is read, the first 20 pages of a file only |
+  | Excel (.xlsx, .xls), CSV | Not scanned: opens the spreadsheet upload form |
+  | TIFF, RAW (DNG), Word, PowerPoint, ZIP | Refused, with a message |
+
+  At most 8 files and about 9 MB together. A picture should be at least about 1200 pixels wide: a 407 x 627 one could not be read.
+- **Limits:** Windows only. It compares subject names, not what they teach, and needs a sharp picture. It does not show how well Gemini reads.
+- **Files:** `scripts/local-app.mjs`; new: `scripts/localreader/` (with a made-up sample picture), `tests/localreader.test.mjs`.
+- **Tested:** the test suite, the reader with the sample picture (PNG) and a PDF, and a photo uploaded
+  by the user in the running app. **Not tested:** a HEIC, WebP, GIF, BMP or AVIF transcript, or a password-protected PDF.
+- **Effect on the app:** none. The Vercel build does not publish these files.
+- **To bring in:** merge normally. **To undo:** revert the commit.
 
 ### 4. One upload box for photos, PDFs and spreadsheets, and a way to try the scan locally (25 Dec 2026): CODE ONLY
 

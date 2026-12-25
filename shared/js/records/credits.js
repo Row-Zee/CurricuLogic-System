@@ -8,7 +8,7 @@
 //   what they claimed at registration stay with the Registrar.
 //   Only the Registrar adds or takes back a credit.
 //   Transferee transcript (db/152): "Upload a transcript" reads a CSV or Excel file of old subjects and credits the ones the Registrar confirms.
-//   Dean only: "Scan a transcript" (torscan.js) reads photos or a PDF with AI. Off until its server function is deployed (config.js, TOR_SCAN).
+//   Dean only: the same button also takes photos or a PDF, read with AI (torscan.js). Off until its server function is deployed (config.js, TOR_SCAN).
 //   Shiftees (db/151): "Move to another programme" and the old programme's passed subjects, each with "Carry over" that fills the credit form.
 //
 // The screen only talks to an `api` object, so the same screen runs on the live database (supabaseApi), in a preview and in tests (memoryApi).
@@ -496,13 +496,13 @@ function mount(opts) {
     const steps = (active) => `<ol class="cr-steps" aria-label="Steps">${['File', 'Check', 'Confirm'].map((s, i) =>
         `<li class="${i + 1 === active ? 'on' : i + 1 < active ? 'done' : ''}"><b>${i + 1}</b> ${s}</li>`).join('')}</ol>`;
 
-    /* The three ways to add to a student's credits, in one row. Pressing one again closes it. */
+    /* The ways to add to a student's credits, in one row. Pressing one again closes it. With the scan on, one button takes every kind of file:
+       photos and PDFs are read there, and a spreadsheet goes on to the upload form. */
     function toolbar() {
         const b = (key, icon, label, on, cls) => `<button type="button" class="${cls}${on ? ' on' : ''}" data-cr="${key}" aria-pressed="${on ? 'true' : 'false'}"><i class="fa-solid ${icon}" aria-hidden="true"></i> ${label}</button>`;
         return `<div class="cr-toolbar">
             ${b('open', 'fa-plus', 'Credit a subject', S.open, 'btn-small')}
-            ${canScan ? b('scan-open', 'fa-camera', 'Scan a transcript', !!S.scan, 'btn-small') : ''}
-            ${b('bulk-open', 'fa-file-arrow-up', canScan ? 'Upload a spreadsheet' : 'Upload a transcript', S.bulk.open, 'btn-small')}
+            ${b(canScan ? 'scan-open' : 'bulk-open', 'fa-file-arrow-up', 'Upload a transcript', !!S.scan || S.bulk.open, 'btn-small')}
             ${S.targets.length ? b('move-open', 'fa-right-left', 'Move to another programme', S.moving, 'btn-small') : ''}
         </div>`;
     }
@@ -533,6 +533,8 @@ function mount(opts) {
         </div>`;
     }
 
+    const templateButton = '<button type="button" class="btn-small" data-cr="bulk-template"><i class="fa-solid fa-file-arrow-down" aria-hidden="true"></i> Download sample template</button>';
+
     function bulkBlock() {
         if (!S.bulk.open) return '';
         const B = S.bulk;
@@ -551,7 +553,7 @@ function mount(opts) {
                 <label class="cr-field cr-grow"><span>Reason (optional)</span><input type="text" maxlength="300" data-cr="b-reason" value="${esc(B.reason)}" placeholder="For example, Transcript of records checked"></label>
             </div>
             <label class="cr-field"><span>${canScan ? 'File (photo, PDF, Excel or CSV)' : 'File (.csv, .xlsx, .xls)'}</span><input type="file"${canScan ? ' multiple' : ''} accept="${canScan ? 'image/*,.heic,.heif,.avif,.pdf,application/pdf,' : ''}.csv,.xlsx,.xls" data-cr="b-file"></label>
-            <p class="cr-note"><button type="button" class="btn-small" data-cr="bulk-template"><i class="fa-solid fa-file-arrow-down" aria-hidden="true"></i> Download sample template</button> Replace the example lines with the student's subjects.</p>
+            ${canScan ? '' : `<p class="cr-note">${templateButton} Replace the example lines with the student's subjects.</p>`}
             ${B.fileName ? `<p class="cr-note"><i class="fa-solid fa-file-circle-check" aria-hidden="true"></i> Chosen file: ${esc(B.fileName)}, ${readCreditTable(B.table).length} subject${readCreditTable(B.table).length === 1 ? '' : 's'} read.</p>` : ''}
             ${B.error ? `<p class="msg bad">${esc(B.error)}</p>` : ''}
             <p class="cr-note" data-cr="b-next" role="status"><b>${esc(nextStep(B))}</b></p>
@@ -682,6 +684,7 @@ function mount(opts) {
             </div>`
             : `<div class="cr-actions"><button type="button" class="btn-accent" data-cr="credit"${S.busy ? ' disabled' : ''}>Credit this subject</button>
                 <button type="button" class="btn-small" data-cr="close">Cancel</button></div>`}
+            ${canScan ? `<p class="cr-note">${templateButton} Many subjects to type? Fill this in, then choose it in Upload a transcript.</p>` : ''}
         </div>`;
     }
 
@@ -713,7 +716,7 @@ function mount(opts) {
         S.scan = document.createElement('div');
         const box = S.scan;
         const close = () => { if (S.scan === box) { S.scan = null; paint(); } };
-        globalThis.CurriculogicTorScan.mount({
+        S.scanUi = globalThis.CurriculogicTorScan.mount({
             host: box, subjects: () => S.subjects, student: () => S.student, onClose: close, ...start,
             onSheet: async (file) => { closePanels(); S.bulk.open = true; await takeSheet(file); },
             readTor: (body) => api.readTor(body), suggest: (code, title) => api.suggest(studentId, code, title),
@@ -743,12 +746,33 @@ function mount(opts) {
         paint();
     }
 
-    /* Only one of the three panels is open at a time. */
+    /* A transcript somebody is working on: chosen, read or partly decided. */
+    const uploadStarted = () => (S.scan ? !!S.scanUi?.started?.() : S.bulk.open && !!(S.bulk.table || S.bulk.rows.length || squash(S.bulk.origin) || squash(S.bulk.reason)));
+
+    /* Before another panel opens. A started transcript stays below it: only its own Cancel or X removes it. */
+    function makeRoom() {
+        const kept = uploadStarted() ? { scan: S.scan, scanUi: S.scanUi, bulk: S.bulk } : null;
+        closePanels();
+        if (kept) Object.assign(S, kept);
+    }
+
+    /* A subject was credited by hand, or taken back: the started transcript must not offer or approve one that is gone. */
+    function refreshUpload() {
+        S.scanUi?.refresh?.();
+        for (const r of S.bulk.rows) {
+            r.matches = (r.matches ?? []).filter(m => subjectById(m.subject_id));
+            if (r.subjectId && !subjectById(r.subjectId)) { r.subjectId = ''; r.include = false; r.why = ''; r.note = 'The subject it matched is already credited.'; }
+        }
+        if (S.bulk.stage === 'confirm') S.bulk.stage = 'preview';
+    }
+
     function closePanels() {
-        S.scan = null; S.open = false; S.confirming = false; S.matches = null;
+        S.scan = null; S.scanUi = null; S.open = false; S.confirming = false; S.matches = null;
         S.bulk = { open: false, stage: 'form', origin: '', reason: '', fileName: '', table: null, rows: [], error: '' };
         S.moving = false; S.moveConfirm = false; S.move = { prospectusId: '', reason: '' };
     }
+
+    const showUpload = () => (S.scan ?? container.querySelector?.('.cr-steps'))?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
 
     async function load() {
         S.loaded = false; S.loadError = ''; paint();
@@ -827,7 +851,7 @@ function mount(opts) {
                     : `Saved: ${typeLabel(S.type)}.${S.type === 'regular' && liveCredits().length ? ' The credited subjects stay: only the label changed.' : ''}`);
                 changed();
             });
-        } else if (k === 'open') { const was = S.open; closePanels(); S.open = !was; say(''); paint(); }
+        } else if (k === 'open') { const was = S.open; makeRoom(); S.open = !was; say(''); paint(); }
         else if (k === 'close') { S.open = false; S.confirming = false; S.matches = null; paint(); }
         else if (k === 'find') {
             const code = squash(S.form.oldCode), title = squash(S.form.oldTitle);
@@ -851,6 +875,7 @@ function mount(opts) {
                 if (api.oldRecords && !dept) S.old = await api.oldRecords(studentId).catch(() => S.old);
                 S.open = false; S.confirming = false; S.matches = null;
                 [S.credits, S.subjects] = await Promise.all([api.listCredits(studentId), api.listSubjects(studentId, S.student?.prospectus_id)]);
+                refreshUpload();
                 say(`${name ? name.code + ' was' : 'The subject was'} credited. It now counts as passed.`);
                 changed();
             });
@@ -858,14 +883,14 @@ function mount(opts) {
         else if (k === 'revoke-no') { S.revoking = null; paint(); }
         else if (k === 'carry') {
             const o = S.old.find(x => String(x.subject_id) === String(btn.dataset.id)); if (!o) return;
-            closePanels(); S.open = true;
+            makeRoom(); S.open = true;
             S.form = { kind: 'programme', origin: S.student?.previous_program ?? S.form.origin, oldCode: o.code, oldTitle: o.title,
                 number: o.grade_points != null ? Number(o.grade_points).toFixed(2) : '', subjectId: '', reason: '', oldSubjectId: String(o.subject_id) };
             say(''); paint();
             await run(async () => { S.matches = await api.suggest(studentId, o.code, o.title); });
         }
-        else if (k === 'scan-open') { const was = !!S.scan; closePanels(); say(''); if (!was) openScan(); paint(); }
-        else if (k === 'bulk-open') { const was = S.bulk.open; closePanels(); if (!was) S.bulk.open = true; say(''); paint(); }
+        else if (k === 'scan-open') { const was = !!S.scan || S.bulk.open, keep = uploadStarted(); makeRoom(); say(''); if (!was) openScan(); paint(); if (keep) showUpload(); }
+        else if (k === 'bulk-open') { const was = S.bulk.open, keep = uploadStarted(); makeRoom(); if (!was) S.bulk.open = true; say(''); paint(); if (keep) showUpload(); }
         else if (k === 'claim-dismiss') { S.dismissing = true; S.claimReason = ''; say(''); paint(); }
         else if (k === 'claim-dismiss-no') { S.dismissing = false; paint(); }
         else if (k === 'claim-yes') {
@@ -893,7 +918,7 @@ function mount(opts) {
             });
         }
         else if (k === 'old-toggle') { const left = S.old.some(o => !o.carried); S.oldOpen = !(S.oldOpen == null ? left : S.oldOpen); paint(); }
-        else if (k === 'bulk-template') { const no = downloadSample(); if (no) { S.bulk.error = no; paint(); } }
+        else if (k === 'bulk-template') { const no = downloadSample(); if (no) { if (S.bulk.open) S.bulk.error = no; else say(no, true); paint(); } }
         else if (k === 'bulk-close') { S.bulk = { open: false, stage: 'form', origin: '', reason: '', fileName: '', table: null, rows: [], error: '' }; paint(); }
         else if (k === 'bulk-back') { S.bulk.stage = 'form'; S.bulk.rows = []; paint(); }
         else if (k === 'bulk-no') { S.bulk.stage = 'preview'; paint(); }
@@ -937,7 +962,7 @@ function mount(opts) {
                 changed();
             });
         }
-        else if (k === 'move-open') { const was = S.moving; closePanels(); S.moving = !was; say(''); paint(); }
+        else if (k === 'move-open') { const was = S.moving; makeRoom(); S.moving = !was; say(''); paint(); }
         else if (k === 'move-close') { S.moving = false; S.moveConfirm = false; S.move = { prospectusId: '', reason: '' }; paint(); }
         else if (k === 'move-continue') {
             const bad = validateMove(S.move.prospectusId, S.move.reason);
@@ -951,7 +976,7 @@ function mount(opts) {
             await run(async () => {
                 const to = S.targets.find(x => String(x.prospectus_id) === String(S.move.prospectusId));
                 await api.shift(studentId, Number(S.move.prospectusId), reasonOr(S.move.reason));
-                S.moving = false; S.moveConfirm = false; S.move = { prospectusId: '', reason: '' };
+                closePanels();      // a started transcript was matched to the old curriculum
                 await load();
                 say(`The student was moved${to ? ' to ' + to.program_name : ''} as a shiftee. The old grades are listed below; carry over the subjects that count.`);
                 if (typeof opts.onMoved === 'function') opts.onMoved(); else changed();
@@ -964,6 +989,7 @@ function mount(opts) {
                 await api.revoke(S.revoking, reasonOr(why));
                 S.revoking = null; S.revokeReason = '';
                 [S.credits, S.subjects] = await Promise.all([api.listCredits(studentId), api.listSubjects(studentId, S.student?.prospectus_id)]);
+                refreshUpload();
                 say('The credit was taken back. The subject no longer counts as passed.');
                 changed();
             });

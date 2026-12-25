@@ -2,15 +2,16 @@
 //
 // Runs the pages on this computer, with "Scan a transcript" working, and nothing deployed:
 //
-//   node scripts/local-app.mjs            -> http://localhost:8123
+//   node scripts/local-app.mjs            -> http://localhost:8123   read by Windows itself: no key, nothing uploaded
+//   node scripts/local-app.mjs --gemini   -> the same, read by Gemini, as the real scan does
 //
-// The scan needs a Gemini API key in the file .env.local in the repository folder (Git ignores it):
+// Gemini needs an API key in the file .env.local in the repository folder (Git ignores it):
 //   GEMINI_API_KEY=...
-// Without a key the pages still run and the scan stays off. The key is never sent to the browser.
+// Without a key the pages still run and the Gemini scan stays off. The key is never sent to the browser.
 //
 // THE PAGES STILL USE THE LIVE DATABASE: whatever is saved in them is real. This program itself only reads from it, to
 // check that the person scanning is an approved Department account. It answers this computer only.
-// The scan does what supabase/functions/analyze-tor does; keep the two the same.
+// The Gemini scan does what supabase/functions/analyze-tor does; keep the two the same.
 
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -18,7 +19,9 @@ import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node
 import { fileURLToPath } from 'node:url';
 import { BUSY_MESSAGE, callGeminiHedged, DEFAULT_MODELS } from '../supabase/functions/_shared/geminicall.mjs';
 import { checkFiles, cleanSubjects, MAX_BASE64_CHARS, promptFor, readAnswer, textOf, worth } from '../supabase/functions/_shared/torjudge.mjs';
+import { readWithWindows, WORDING } from './localreader/windowsreader.mjs';
 
+const GEMINI = process.argv.includes('--gemini');
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 8123;
 const HOSTS = [`localhost:${PORT}`, `127.0.0.1:${PORT}`];
@@ -49,8 +52,8 @@ async function isDepartment(authorization) {
 }
 
 async function scan(req) {
-    const key = await apiKey();
-    if (!key) return [500, { error: 'Add GEMINI_API_KEY to .env.local first.' }];
+    const key = GEMINI ? await apiKey() : '';
+    if (GEMINI && !key) return [500, { error: 'Add GEMINI_API_KEY to .env.local first.' }];
     if (!(await isDepartment(req.headers.authorization))) return [403, { error: 'Sign in with an approved Dean account.' }];
     const parts = []; let size = 0;
     for await (const chunk of req) {
@@ -63,6 +66,11 @@ async function scan(req) {
     if (bad) return [400, { error: bad }];
     const list = cleanSubjects(subjects);
     if (!list.length) return [400, { error: 'This student has no subjects left to credit.' }];
+    if (!GEMINI) {
+        const [status, answer] = await readWithWindows(files, list);
+        console.log(`Scan read by Windows; lines: ${answer.lines?.length ?? 0}`);       // never what was read
+        return [status, answer];
+    }
     const call = await callGeminiHedged({
         apiKey: key, models: MODELS, deadlineMs: 140_000, accept: (data) => worth(data, list),
         body: {
@@ -85,9 +93,14 @@ async function page(path) {
     if (isAbsolute(rel) || !PUBLISH.includes(rel.split(sep)[0]) || rel.split(sep).some((s) => s.startsWith('.'))) return null;
     const data = await readFile(file).catch(() => null);
     if (!data) return null;
-    const extra = path === '/shared/js/app/config.js' && await apiKey()
+    const extra = path === '/shared/js/app/config.js' && (!GEMINI || await apiKey())
         ? `\n;window.CURRICULOGIC.TOR_SCAN = true; window.CURRICULOGIC.TOR_SCAN_URL = '${SCAN}';   // added by scripts/local-app.mjs\n` : '';
-    return { type: TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', data: extra ? data + extra : data };
+    let text = extra ? data + extra : data;
+    if (!GEMINI && path === '/shared/js/records/torscan.js') {
+        text = data.toString('utf8');
+        for (const [from, to] of WORDING) text = text.replace(from, () => to);
+    }
+    return { type: TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', data: text };
 }
 
 http.createServer(async (req, res) => {
@@ -108,4 +121,4 @@ http.createServer(async (req, res) => {
         console.error('Error:', err?.name);
         if (!res.headersSent) json(500, { error: 'Something went wrong while reading the transcript.' });
     }
-}).listen(PORT, '127.0.0.1', async () => console.log(`Ready: http://localhost:${PORT}  Scan a transcript: ${await apiKey() ? 'on' : 'off (no key in .env.local)'}`));
+}).listen(PORT, '127.0.0.1', async () => console.log(`Ready: http://localhost:${PORT}  Scan a transcript: ${!GEMINI ? 'on, read by Windows on this computer' : await apiKey() ? 'on, read by Gemini' : 'off (no key in .env.local)'}`));

@@ -73,6 +73,63 @@ describe('the upload form', () => {
     });
 });
 
+describe('one button for every kind of file', () => {
+    const start = async (scan, role) => {
+        globalThis.document = { createElement: () => box(), activeElement: null };
+        const mounted = []; globalThis.CurriculogicTorScan = { mount: (o) => mounted.push(o) };
+        const b = box(); C.mount({ api: C.memoryApi(scan ? { tor: T.SAMPLE } : {}), studentId: 's1', container: b, role }); await wait();
+        return { b, mounted };
+    };
+    const done = () => { delete globalThis.document; delete globalThis.CurriculogicTorScan; };
+    test('scan on: it opens the panel, which passes a spreadsheet on to the upload form', async () => {
+        try {
+            const { b, mounted } = await start(true, 'dept');
+            assert.equal(b.innerHTML.split('Upload a transcript').length, 2);
+            assert.doesNotMatch(b.innerHTML, /Scan a transcript|Upload a spreadsheet|data-cr="bulk-open"/);
+            b.fire('click', button('scan-open')); await wait();
+            assert.equal(mounted.length, 1);
+            await mounted[0].onSheet(file('a.csv', 'Code,Title,Grade\nIT 1,Introduction to Computing,1.75')); await wait();
+            assert.match(b.innerHTML, /Chosen file: a\.csv, 1 subject read/);
+            // Crediting one by hand, closing that, or pressing the button again keeps the chosen file.
+            for (const k of ['open', 'close', 'open', 'scan-open', 'scan-open']) {
+                b.fire('click', button(k)); await wait();
+                assert.match(b.innerHTML, /Chosen file: a\.csv/, k);
+                assert.equal(b.innerHTML.includes('Credit a subject</h4>'), k === 'open', k);
+            }
+            b.fire('click', button('open')); await wait();
+            assert.ok(b.innerHTML.indexOf('Credit a subject</h4>') < b.innerHTML.indexOf('Chosen file'));     // above the transcript
+            assert.match(b.innerHTML, /Download sample template/);
+            b.fire('click', button('bulk-close')); await wait();
+            assert.doesNotMatch(b.innerHTML, /Chosen file/);
+        } finally { done(); }
+    });
+    test('scan off, or the Registrar: the same name, for spreadsheets only', async () => {
+        for (const [scan, role] of [[false, 'dept'], [true, 'registrar']]) {
+            try { const { b } = await start(scan, role); assert.match(b.innerHTML, /data-cr="bulk-open"[^>]*>.*Upload a transcript/); assert.doesNotMatch(b.innerHTML, /scan-open/); } finally { done(); }
+        }
+    });
+});
+
+describe('a subject credited by hand while a transcript is open', () => {
+    const line = (title, countsFor) => ({ code: 'X 1', title, grade: '1.5', units: 3, clear: true, countsFor, coverage: 'same' });
+    test('the scan keeps the other decisions, and the subject cannot be credited twice', async () => {
+        const all = [{ id: 1, code: 'A', title: 'Ethics', units: 3 }, { id: 2, code: 'B', title: 'Art Appreciation', units: 3 }];
+        let left = all; const host = box();
+        const ui = T.mount({ host, subjects: () => left, student: () => ({}), suggest: async () => [], readTor: async () => ({ lines: [line('Ethics', 'A'), line('Art Appreciation', 'B')] }) });
+        assert.equal(ui.started(), false);
+        ui.state.files = [{ name: 'a', mimeType: 'image/jpeg', bytes: new Uint8Array(3), url: '' }];
+        assert.equal(ui.started(), true);
+        host.fire('click', { closest: () => ({ dataset: { ts: 'read' } }) }); await wait();
+        for (const i of ['0', '1']) host.fire('click', { closest: () => ({ dataset: { ts: 'approve', i } }) });
+        assert.deepEqual(ui.state.rows.map((r) => r.decision), ['approved', 'approved']);
+        left = [all[1]]; ui.refresh();
+        assert.deepEqual(ui.state.rows.map((r) => r.decision), [null, 'approved']);
+        assert.equal(ui.rows()[0].why, 'The subject it matched is already credited.');
+        left = all; ui.refresh();
+        assert.equal(ui.state.rows[0].decision, null);        // taken back: it has to be approved again
+    });
+});
+
 describe('the scan', () => {
     const open = (o) => { const host = box(); return { host, ui: T.mount({ host, subjects: () => [], student: () => ({}), ...o }) }; };
     test('starts with the files already chosen, and keeps the school typed before', async () => {
