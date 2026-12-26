@@ -314,9 +314,7 @@ function supabaseApi(sb) {
             // Only scripts/local-app.mjs sets this address: the same reader, running on the developer's own computer.
             const local = globalThis.CURRICULOGIC?.TOR_SCAN_URL;
             if (local) {
-                const { data: auth } = await sb.auth.getSession();
-                const res = await fetch(local, { method: 'POST', body: JSON.stringify(body),
-                    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (auth?.session?.access_token ?? '') } });
+                const res = await fetch(local, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
                 const answer = await res.json().catch(() => null);
                 if (!res.ok || !answer) throw new Error(answer?.error || 'The transcript could not be read. Try again.');
                 return answer;

@@ -9,9 +9,9 @@
 //   GEMINI_API_KEY=...
 // Without a key the pages still run and the Gemini scan stays off. The key is never sent to the browser.
 //
-// THE PAGES STILL USE THE LIVE DATABASE: whatever is saved in them is real. This program itself only reads from it, to
-// check that the person scanning is an approved Department account. It answers this computer only.
-// The Gemini scan does what supabase/functions/analyze-tor does; keep the two the same.
+// THE PAGES STILL USE THE LIVE DATABASE: whatever is saved in them is real. This program itself does not use it.
+// It answers this computer only, so it does not check who is signed in. supabase/functions/analyze-tor does, and must:
+// it is public. Apart from that check, the Gemini scan does what that function does; keep the two the same.
 
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -31,30 +31,15 @@ const MODELS = ['gemini-flash-latest', ...DEFAULT_MODELS.filter((m) => m !== 'ge
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
     '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
 
-const config = await readFile(join(ROOT, 'shared/js/app/config.js'), 'utf8');
-const URL_ = /SUPABASE_URL: '([^']+)'/.exec(config)[1];
-const ANON = /SUPABASE_ANON_KEY: '([^']+)'/.exec(config)[1];
-
 // Read each time, so a key can be added without a restart.
 async function apiKey() {
     const text = await readFile(join(ROOT, '.env.local'), 'utf8').catch(() => '');
     return (/^\s*GEMINI_API_KEY\s*=\s*["']?([^"'\s]+)/m.exec(text)?.[1] ?? process.env.GEMINI_API_KEY ?? '').trim();
 }
 
-// Only reads: who is signed in, and whether that is an approved Department account.
-async function isDepartment(authorization) {
-    const headers = { apikey: ANON, Authorization: authorization ?? '' };
-    const me = await fetch(`${URL_}/auth/v1/user`, { headers });
-    const id = me.ok ? (await me.json())?.id : null;
-    if (!id) return false;
-    const res = await fetch(`${URL_}/rest/v1/department_staff?select=id&is_approved=eq.true&user_id=eq.${encodeURIComponent(id)}`, { headers });
-    return res.ok && (await res.json()).length > 0;
-}
-
 async function scan(req) {
     const key = GEMINI ? await apiKey() : '';
     if (GEMINI && !key) return [500, { error: 'Add GEMINI_API_KEY to .env.local first.' }];
-    if (!(await isDepartment(req.headers.authorization))) return [403, { error: 'Sign in with an approved Dean account.' }];
     const parts = []; let size = 0;
     for await (const chunk of req) {
         size += chunk.length;

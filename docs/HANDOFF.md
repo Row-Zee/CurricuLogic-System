@@ -27,6 +27,15 @@ any of it. Merging or pushing the code does not apply it either: the repository 
 
 Newest first. Each entry is marked **CODE ONLY** or **DATABASE**.
 
+### 8. The local app no longer checks the account before a scan (26 Dec 2026): CODE ONLY, a tool for developers
+
+- **What:** `scripts/local-app.mjs` reads a transcript without first asking the database for an approved Department account. It still
+  answers this computer only. This replaces what entry 4 says about checking the Dean's account.
+- **Not changed:** the `analyze-tor` edge function keeps its check, and the database still decides who may save credits.
+- **Files:** `scripts/local-app.mjs`, `shared/js/records/credits.js` (no longer sends the sign-in token to the local program).
+- **Tested:** the test suite, and the sample picture sent to the running local app without signing in.
+- **To bring in:** merge normally. **To undo:** revert the commit.
+
 ### 7. Parts that did not connect (26 Dec 2026): CODE ONLY
 
 - **What:**
