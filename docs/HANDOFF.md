@@ -39,9 +39,9 @@ Newest first. Each entry is marked **CODE ONLY** or **DATABASE**.
 - **Tested:** the test suite with a stand-in account, and the preview in a browser. **Not tested:** signed in to the live system.
 - **To bring in:** merge normally. **To undo:** revert the commit; marks already saved do no harm.
 
-### 10. Student portal: shorter texts, dark mode fixes, larger buttons (26 Dec 2026): CODE ONLY, on trial
+### 10. Student portal: shorter texts, dark mode fixes, larger buttons (26 Dec 2026): CODE ONLY
 
-- **Status:** the fork's user is still deciding whether to keep this. It is one commit of its own, so it can be undone without touching entry 9.
+- **Status:** kept for now. It is one commit of its own, so it can be undone without touching entry 9.
 - **Fixed:** an empty outlined bar on Build your plan; a message for developers about `subject.category` shown to students; an unreadable
   "Privacy notice" button and white overview cards in dark mode; request titles squeezed on a phone.
 - **Texts:** shorter page introductions. "On track for this year level." is no longer repeated on each suggestion; the engine still returns it.
