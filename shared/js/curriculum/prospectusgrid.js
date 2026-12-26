@@ -572,10 +572,10 @@ async function render(supabase, prospectusId, mountEl, statuses = null, offline 
         ${panels ? `<div class="pg-pair">${panels}</div>` : ''}
 
         <div class="pg-pair">
-            <div class="pg-panel">
+            ${STATUS?.page && !subjects.some(s => s.term != null && s.category) ? '' : `<div class="pg-panel">
                 <div class="pg-panel-head"><h3>Summary of Courses</h3></div>
                 ${summary(subjects)}
-            </div>
+            </div>`}
             ${legendRows ? `<div class="pg-panel">
                 <div class="pg-panel-head"><h3>Remarks</h3></div>
                 <div class="pg-legend">${legendRows}</div>

@@ -811,6 +811,9 @@ async function savePreferences() {
     }
 }
 
+/* The engine gives every suggestion a reason. The ordinary one says nothing new on every row, so only the special ones are shown. */
+const reasonToShow = (reason) => reason === 'On track for this year level.' ? '' : (reason ?? '');
+
 /* The engine's verdict with the student's preferences applied. Falls back
    to the plain verdict if the preference module is not there. */
 function personalised() {
@@ -891,9 +894,7 @@ function renderPrefBar(plan) {
         </div>
         ${prefNoteHtml(plan)}
         <span class="pref-hint">
-            Preferences only choose between sections and how much to take.
-            They never unlock a subject you are not eligible for.
-            ${PREF_STORAGE === 'account' ? 'Saved to your account.' : 'Saved on this device only.'}
+            Preferences are saved ${PREF_STORAGE === 'account' ? 'to your account' : 'on this device'}.
         </span>`;
 
     $('pref-details-toggle')?.addEventListener('click', (e) => {
@@ -1041,7 +1042,7 @@ function termRow(e) {
             <span class="term-code mono">${escapeHtml(e.subject.code)}</span>
             <div class="term-main">
                 <span class="term-title">${escapeHtml(e.subject.title)}</span>
-                <span class="term-why">${escapeHtml(e.reason)}</span>
+                ${reasonToShow(e.reason) ? `<span class="term-why">${escapeHtml(e.reason)}</span>` : ''}
                 ${when ? `<span class="term-when"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${escapeHtml(when)}</span>` : ''}
                 ${pending ? `<span class="term-when"><i class="fa-regular fa-clock" aria-hidden="true"></i> Schedule not published yet</span>` : ''}
                 ${prefReason && !pending ? `<span class="term-pref">${escapeHtml(prefReason)}</span>` : ''}
@@ -2371,7 +2372,7 @@ async function loadRequestPicker() {
     const renderRow = (entry) => {
         const s = entry.subject;
         const rejected = SUBJECT_LOCKS.resubmittable.get(s.id);
-        const why = suggestedIds.has(s.id) ? entry.reason : '';
+        const why = suggestedIds.has(s.id) ? reasonToShow(entry.reason) : '';
         // A subject that must be taken together with another says so, even
         // when it is only "also eligible" and has no reason of its own.
         const pair = (entry.alongside ?? []).map(a => a.code).join(' and ');
@@ -2665,12 +2666,16 @@ function updateRequestCount() {
     // net of units already being carried.
     const cap = RESULT?.availableUnits ?? unitLimits().maxUnits;
     const overCap = units > cap;
+    // Shown against the whole limit, units already being taken included, the same as the Unit overload card.
+    const carried = Number(RESULT?.enrolledUnits) || 0;
+    const used = carried + units;
+    const limit = carried + cap;
     OVERLOAD_UI?.setLoad();            // the unit bar in the Unit overload card follows the picked subjects
 
     if (label) {
         label.textContent = count
-            ? `${count} subject${count === 1 ? '' : 's'} selected · ${units} of ${cap} units`
-            : `Nothing selected yet · up to ${cap} units this term`;
+            ? `${count} subject${count === 1 ? '' : 's'} selected · ${used} of ${limit} units used, ${overCap ? `${units - cap} over` : `${cap - units} left`}`
+            : `Nothing selected yet · ${used} of ${limit} units used, ${cap} left`;
         label.classList.toggle('over-cap', overCap);
     }
 
@@ -2678,7 +2683,7 @@ function updateRequestCount() {
 
     const meter = $('req-meter');
     if (meter) {
-        meter.style.width = (cap > 0 ? Math.min(100, (units / cap) * 100) : 0) + '%';
+        meter.style.width = (limit > 0 ? Math.min(100, (used / limit) * 100) : 0) + '%';
         meter.classList.toggle('over-cap', overCap);
     }
     // One banner for both warnings. A clash warns but does not block:
@@ -2686,7 +2691,7 @@ function updateRequestCount() {
     // call (and Faculty can still see it), so only the cap disables Submit.
     const box = $('req-msg');
     if (overCap) {
-        showMsg('req-msg', `That is ${units - cap} unit${units - cap === 1 ? '' : 's'} over your ${cap}-unit limit for this term. Deselect a subject to submit.`);
+        showMsg('req-msg', `That is ${units - cap} unit${units - cap === 1 ? '' : 's'} over your limit for this term. Deselect a subject to submit.`);
     } else if (clashes > 0) {
         showMsg('req-msg', `${clashes} schedule clash${clashes === 1 ? '' : 'es'} in your picks. Choose a different section, or check with your adviser.`);
     } else if (box?.dataset.planMsg) {

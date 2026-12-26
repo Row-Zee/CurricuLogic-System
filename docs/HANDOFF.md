@@ -27,6 +27,20 @@ any of it. Merging or pushing the code does not apply it either: the repository 
 
 Newest first. Each entry is marked **CODE ONLY** or **DATABASE**.
 
+### 10. Student portal: shorter texts, dark mode fixes, larger buttons (26 Dec 2026): CODE ONLY, on trial
+
+- **Status:** the fork's user is still deciding whether to keep this. It is one commit of its own, so it can be undone without touching entry 9.
+- **Fixed:** an empty outlined bar on Build your plan; a message for developers about `subject.category` shown to students; an unreadable
+  "Privacy notice" button and white overview cards in dark mode; request titles squeezed on a phone.
+- **Texts:** shorter page introductions. "On track for this year level." is no longer repeated on each suggestion; the engine still returns it.
+  The submit bar counts against the whole limit, units being taken included ("6 of 26 units used, 20 left"), like the Unit overload card.
+- **Buttons:** at least 34px tall with a mouse, 44px on a phone.
+- **Files:** `shared/css/student.css` (new, loaded only by the student page), `features/student/studentdashboard.html` and `.js`,
+  `shared/js/curriculum/prospectusgrid.js`, `shared/js/enrolment/overload.js`, `tests/studentpolish.test.mjs` (new).
+- **Database:** nothing. **Tested:** the test suite, and the preview student at computer and phone width in dark mode.
+- **Not tested:** signed in to the live system.
+- **To undo:** `git log --oneline -- shared/css/student.css` gives the commit; then `git revert <commit>`.
+
 ### 9. Student portal: one "Prospectus & Progress" page (26 Dec 2026): CODE ONLY
 
 - **What:** "My prospectus" and "Academic record" are now one page. The curriculum grid also shows the grade, when each attempt was

@@ -270,7 +270,7 @@ async function mountStudent(container, { supabase = null, year = null, term = nu
                 + '<button type="button" class="btn-link" data-ov="cancel" data-id="' + esc(s.row.id) + '">Cancel this request</button>';
         } else {
             body = (s.kind === 'declined' ? declinedNote(s.row) : '')
-                + '<p class="dim ov-ask">Need more units than your limit this term? Ask the Dean. ' + esc(LETTER_NOTE) + '</p>'
+                + '<p class="dim ov-ask">' + esc(LETTER_NOTE) + '</p>'
                 + (st.open ? '' : '<button type="button" class="btn-small" data-ov="open"><i class="fa-solid fa-hand" aria-hidden="true"></i> Request overload</button>');
         }
         container.innerHTML = '<section class="card ov-card ov-' + s.kind + (st.min ? ' is-min' : '') + '"><div class="ov-head"><span class="ov-icon" aria-hidden="true"><i class="fa-solid fa-weight-hanging"></i></span>'

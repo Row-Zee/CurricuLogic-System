@@ -1,0 +1,45 @@
+/* student.css: the student portal only. Loaded last, by features/student/studentdashboard.html, so the staff pages never change with it. */
+
+/* display: flex beats the browser's own [hidden] rule, which left an empty outlined bar on Build your plan. */
+.page-note[hidden] { display: none; }
+
+/* ---- Dark mode ---- */
+html[data-theme="dark"] .theme-paper a.btn-small { background: transparent; color: var(--ink); border-color: var(--line-strong); }
+html[data-theme="dark"] .theme-paper a.btn-small:hover { background: rgba(157, 151, 255, 0.14); }
+
+/* The overview on My requests: translucent tints with light text, like the status pills. */
+html[data-theme="dark"] .theme-paper .po-node,
+html[data-theme="dark"] .theme-paper .po-pill { --ink: #f3f3ee; --slate: #a9aca4; --green: #6ee7b7; }
+html[data-theme="dark"] .theme-paper .po-node.is-passed { background: rgba(52, 211, 153, 0.10); border-color: rgba(52, 211, 153, 0.30); }
+html[data-theme="dark"] .theme-paper .po-node.is-together { background: rgba(96, 165, 250, 0.10); border-color: rgba(96, 165, 250, 0.30); }
+html[data-theme="dark"] .theme-paper .po-node.is-inprogress,
+html[data-theme="dark"] .theme-paper .po-node.is-requested.is-warn { background: rgba(251, 191, 36, 0.09); border-color: rgba(251, 191, 36, 0.32); }
+html[data-theme="dark"] .theme-paper .po-node.is-requested.is-warn { border-left-color: #f59e0b; }
+html[data-theme="dark"] .theme-paper .po-node.is-failed,
+html[data-theme="dark"] .theme-paper .po-node.is-missing { background: rgba(248, 113, 113, 0.10); border-color: rgba(248, 113, 113, 0.40); }
+html[data-theme="dark"] .theme-paper .po-node.is-failed .po-meta,
+html[data-theme="dark"] .theme-paper .po-node.is-missing .po-meta { color: #fca5a5; }
+html[data-theme="dark"] .theme-paper .po-pill.is-met { background: rgba(52, 211, 153, 0.16); }
+html[data-theme="dark"] .theme-paper .po-pill.is-unmet { background: rgba(248, 113, 113, 0.17); color: #fca5a5; }
+html[data-theme="dark"] .theme-paper .po-node.is-warn .po-verdict { color: #fcd34d; }
+html[data-theme="dark"] .theme-paper .po-node.is-wait .po-verdict { color: #93c5fd; }
+html[data-theme="dark"] .theme-paper .po-todo { background: rgba(243, 243, 238, 0.07); }
+html[data-theme="dark"] .theme-paper .po-clash { background: rgba(251, 191, 36, 0.09); color: #fcd34d; }
+html[data-theme="dark"] .theme-paper .po-clash span { color: #fcd34d; }
+
+/* ---- A finger needs about 44px; a mouse is fine with 34px ---- */
+.view :is(.btn-small, .pref-choice, .rec-chip, .ov-min, .sp-seg button) { min-height: 34px; }
+
+@media (max-width: 640px), (pointer: coarse) {
+    .view :is(.btn-small, .btn-accent, .btn-primary, .pref-choice, .rec-chip, .ov-min, .sp-seg button, .pg-tab, select, .chat-suggestions button, .chat-new-head) { min-height: 44px; }
+    .view .ov-min { min-width: 44px; justify-content: center; }
+    .view :is(.why-toggle, .dash-cta, .link-btn, .btn-link, a.card-note) { display: inline-flex; align-items: center; min-height: 44px; }
+    .view :is(.why-toggle, .btn-link)[hidden] { display: none; }
+    .view .req-row input[type="checkbox"] { width: 24px; height: 24px; }
+}
+
+/* ---- My requests on a phone: the title takes the whole line and the status goes under it ---- */
+@media (max-width: 640px) {
+    .req-card-head .req-card-title { flex: 1 1 calc(100% - 3rem); }
+    .req-card-head > :not(.req-card-title) { margin-left: 1.45rem; }
+}
