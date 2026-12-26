@@ -3716,7 +3716,7 @@ function onboardingItems() {
 
 async function startOnboarding() {
     ONBOARDING = window.Onboarding?.mount({
-        role: 'student', userId: PREVIEW ? 'preview' : AUTH_UID, cardEl: document.getElementById('ob-card'),
+        role: 'student', userId: PREVIEW ? 'preview' : AUTH_UID, client: PREVIEW ? null : supabase, cardEl: document.getElementById('ob-card'),
         steps: ONBOARDING_STEPS, getItems: onboardingItems,
     });
 }

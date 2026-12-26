@@ -4818,7 +4818,7 @@ function onboardingGoTo(view) {
 async function startOnboarding() {
     ONBOARDING_FACTS = await loadOnboardingFacts();
     ONBOARDING = window.Onboarding?.mount({
-        role: 'admin', userId: PREVIEW ? 'preview' : AUTH_UID, cardEl: $('ob-card'), steps: ONBOARDING_STEPS, getItems: onboardingItems,
+        role: 'admin', userId: PREVIEW ? 'preview' : AUTH_UID, client: PREVIEW ? null : supabase, cardEl: $('ob-card'), steps: ONBOARDING_STEPS, getItems: onboardingItems,
         goTo: onboardingGoTo, homeView: 'dashboard',
     });
     window.addEventListener('hashchange', async () => { ONBOARDING_FACTS = await loadOnboardingFacts(); ONBOARDING?.refresh(); });

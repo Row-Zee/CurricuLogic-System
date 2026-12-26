@@ -7,8 +7,10 @@
 //   });
 //   guide.start()  guide.refresh()
 //
-// What it remembers (only in this browser, per account): that the tour was seen, and whether the checklist is folded away.
-// It starts by itself the first time, after the forced password change is out of the way. Nothing is sent anywhere.
+// What it remembers: that the tour was seen (from the moment it opens, so leaving halfway does not bring it back), in this browser
+// and, when the page passes its Supabase client, on the person's own account (auth user_metadata, "tour_seen_<role>"), so another
+// browser or device knows too. Whether the checklist is folded away stays in this browser.
+// It starts by itself the first time, after the forced password change is out of the way.
 
 (function (factory) {
     const api = factory();
@@ -23,6 +25,24 @@ const PHONE_MAX = 900;           // the sidebar becomes a slide-in menu at this 
 /* ---------- pure helpers (tested without a browser) ---------- */
 
 const storageKey = (role, userId) => `cl-onboarding-${role || 'user'}-${userId || 'me'}`;
+
+/* The mark on the account. It uses the signed-in person's own user_metadata: no table, and nothing reads it for permissions.
+   A failure is never shown: the browser's own mark still works, and saving is tried again at the next visit. */
+function accountMark(client, role) {
+    if (!client?.auth) return null;
+    const field = `tour_seen_${role || 'user'}`;
+    return {
+        async seen() {
+            const { data, error } = await client.auth.getUser();      // asks the server: the saved session can be older than the mark
+            if (error) throw error;
+            return data?.user?.user_metadata?.[field] === true;
+        },
+        async save() {
+            const { error } = await client.auth.updateUser({ data: { [field]: true } });
+            if (error) throw error;
+        },
+    };
+}
 
 const stepLabel = (index, total) => `Step ${index + 1} of ${total}`;
 
@@ -111,6 +131,12 @@ function mount(opts) {
 
     const read = () => { try { return JSON.parse(win.localStorage.getItem(key) || '{}') || {}; } catch { return {}; } };
     const write = (patch) => { try { win.localStorage.setItem(key, JSON.stringify({ ...read(), ...patch })); } catch { /* storage blocked: it just shows again */ } };
+
+    const account = accountMark(opts.client, opts.role);
+    async function saveToAccount() {
+        if (!account || read().account) return;
+        try { await account.save(); write({ account: true }); } catch { /* tried again at the next visit */ }
+    }
 
     const items = () => { try { return opts.getItems ? opts.getItems() : []; } catch { return []; } };
 
@@ -222,7 +248,6 @@ function mount(opts) {
         root = null;
         if (openedNav) { setNav(false); openedNav = false; }
         if (navigated) { try { goTo(homeView); } catch { /* stays where it is */ } }
-        write({ tour: 'done' });
         try { prevFocus?.focus?.(); } catch { /* element gone */ }
         if (opts.onFinish) opts.onFinish();
     }
@@ -245,6 +270,8 @@ function mount(opts) {
 
     function start(from = 0) {
         if (root || !steps.length) return;
+        write({ tour: 'done' });
+        saveToAccount();
         shownView = null; navigated = false;
         prevFocus = doc.activeElement;
         root = doc.createElement('div');
@@ -270,10 +297,15 @@ function mount(opts) {
 
     /* The first time: wait until the forced password change (if any) is out of the way. */
     async function autoStart() {
-        if (opts.autoStart === false || read().tour === 'done') return;
+        if (opts.autoStart === false) return;
+        if (read().tour === 'done') { await saveToAccount(); return; }      // seen here before the account kept it
         for (let waited = 0; waited < 600000 && doc.getElementById('force-password-overlay'); waited += 500) await sleep(500);
         if (read().tour === 'done') return;
+        try {
+            if (await account?.seen()) { write({ tour: 'done', account: true }); return; }
+        } catch { /* could not ask: go by this browser */ }
         await sleep(400);
+        if (read().tour === 'done') return;      // started by hand, or in another tab, meanwhile
         start(0);
     }
 
@@ -285,5 +317,5 @@ function mount(opts) {
     return { start, refresh, finish, isOpen: () => !!root, seen: () => read().tour === 'done', key };
 }
 
-return { storageKey, stepLabel, progress, place, clipRect, checklistHtml, mount, PHONE_MAX };
+return { storageKey, accountMark, stepLabel, progress, place, clipRect, checklistHtml, mount, PHONE_MAX };
 }));

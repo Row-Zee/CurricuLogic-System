@@ -27,6 +27,18 @@ any of it. Merging or pushing the code does not apply it either: the repository 
 
 Newest first. Each entry is marked **CODE ONLY** or **DATABASE**.
 
+### 11. The first-visit tour no longer comes back (26 Dec 2026): CODE ONLY, but it SAVES A MARK ON LIVE ACCOUNTS
+
+- **Why:** the tour was marked as seen only when it was skipped or finished, and only in that browser. Leaving halfway, or signing in
+  from another browser, device or address, showed it again on every portal.
+- **What:** it is marked as soon as it opens, and the mark is also saved on the person's own account. "Take the tour" still replays it.
+- **Database:** no table, column, function or policy. When somebody signs in and the tour opens, or was already seen in that browser,
+  `auth.updateUser` adds `tour_seen_<role>: true` to their own `user_metadata` (`auth.users.raw_user_meta_data`), once. Nothing reads it for
+  permissions. The fork's user approved this on 26 Dec 2026.
+- **Files:** `shared/js/app/onboarding.js`, the five dashboards that show the tour, `tests/onboarding-account.test.mjs` (new).
+- **Tested:** the test suite with a stand-in account, and the preview in a browser. **Not tested:** signed in to the live system.
+- **To bring in:** merge normally. **To undo:** revert the commit; marks already saved do no harm.
+
 ### 10. Student portal: shorter texts, dark mode fixes, larger buttons (26 Dec 2026): CODE ONLY, on trial
 
 - **Status:** the fork's user is still deciding whether to keep this. It is one commit of its own, so it can be undone without touching entry 9.

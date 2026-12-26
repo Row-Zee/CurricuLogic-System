@@ -2706,7 +2706,7 @@ function onboardingItems() {
 async function startOnboarding() {
     ONBOARDING_FACTS = await loadOnboardingFacts();
     ONBOARDING = window.Onboarding?.mount({
-        role: 'registrar', userId: PREVIEW ? 'preview' : AUTH_UID, cardEl: document.getElementById('ob-card'),
+        role: 'registrar', userId: PREVIEW ? 'preview' : AUTH_UID, client: PREVIEW ? null : supabase, cardEl: document.getElementById('ob-card'),
         steps: ONBOARDING_STEPS, getItems: onboardingItems,
     });
     window.addEventListener('hashchange', async () => { ONBOARDING_FACTS = await loadOnboardingFacts(); ONBOARDING?.refresh(); });
