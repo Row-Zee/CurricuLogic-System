@@ -19,8 +19,8 @@ const items = js.slice(js.indexOf('function onboardingItems'), js.indexOf('async
 describe('the student tour', () => {
     test('it walks through every page in the menu, in order, then the closing card', () => {
         const views = stepLines.map((l) => /view: '([a-z-]+)'/.exec(l)[1]);
-        assert.deepEqual(views, ['dashboard', 'dashboard', 'prospectus', 'record', 'plan', 'myrequests', 'ask-ai', 'profile', 'dashboard']);
-        for (const v of ['prospectus', 'record', 'plan', 'myrequests', 'ask-ai', 'profile']) {
+        assert.deepEqual(views, ['dashboard', 'dashboard', 'prospectus', 'plan', 'myrequests', 'ask-ai', 'profile', 'dashboard']);
+        for (const v of ['prospectus', 'plan', 'myrequests', 'ask-ai', 'profile']) {
             assert.ok(html.includes(`data-view="${v}"`), v);
             assert.ok(html.includes(`id="view-${v}"`), v);
             assert.ok(block.includes(`{ view: '${v}', target: '.side-nav a[data-view="${v}"]'`), v);
@@ -28,7 +28,7 @@ describe('the student tour', () => {
     });
     test('the texts describe what a student does here, and name Cura', () => {
         assert.ok(block.includes('This is where you plan your next semester.'));
-        assert.ok(block.includes('What you are eligible for is worked out from this list.'));
+        assert.ok(block.includes('What you can take next is worked out from this.'));
         assert.ok(block.includes('Each one is checked against your record first.'));
         assert.ok(block.includes("title: 'Ask AI (Cura)'"));
         assert.ok(block.includes('why something is locked'));
@@ -77,7 +77,7 @@ describe('the student checklist', () => {
     });
     test('each step links to the page where it is done', () => {
         const at = (id) => items.split('\n').find((l) => l.includes(`id: '${id}'`));
-        assert.ok(at('grades').includes("go: '#record'"));
+        assert.ok(at('grades').includes("go: '#prospectus'"));
         assert.ok(at('plan').includes("go: '#plan'"));
         assert.ok(at('approved').includes("go: '#myrequests'"));
     });

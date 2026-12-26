@@ -36,6 +36,7 @@ const slug = (code) => 'pg-' + String(code).replace(/[^A-Za-z0-9]/g, '');
 let CUR = 0;
 let MOUNT = null;
 let STATUS = null;   // Map subject_id -> { state, detail }
+let FILTER = 'all';  // the chosen filter chip; only a page that passes statuses.page has chips
 
 /* Status vocabulary, matching what assess() returns. */
 const CHIP = {
@@ -47,7 +48,62 @@ const CHIP = {
     /* Student view only: the subject is already part of a request. */
     pending:  ['info',    'In your plan'],
     approved: ['ok',      'Approved'],
+    /* Read straight from the record, when the student could not be assessed. */
+    failed:   ['locked',  'Failed'],
+    dropped:  ['',        'Dropped'],
 };
+
+/* The student's own page (statuses.page = { year, notes }): filter chips, a count on each year tab, the year to open on, and
+   lines under a subject's title (notes: Map subject_id -> [{ text, bad }]). The staff pages pass none, so theirs do not change. */
+const GROUPS = [
+    ['passed',   'Passed',       ['passed']],
+    ['taking',   'Taking',       ['enrolled']],
+    ['plan',     'In your plan', ['pending', 'approved']],
+    ['open',     'Can take',     ['eligible']],
+    ['retake',   'Retake',       ['retake']],
+    ['failed',   'Failed',       ['failed']],
+    ['dropped',  'Dropped',      ['dropped']],
+    ['locked',   'Locked',       ['blocked']],
+];
+const groupOf = (id) => GROUPS.find(([, , states]) => states.includes(STATUS?.get(id)?.state))?.[0] ?? '';
+const groupAttr = (s) => (STATUS?.page ? ` data-group="${groupOf(s.id)}"` : '');
+
+function noteLines(id) {
+    return (STATUS?.page?.notes?.get(id) ?? [])
+        .map(n => `<span class="pg-when${n.bad ? ' bad' : ''}">${esc(n.text)}</span>`).join('');
+}
+
+/* Counts are of the subjects that sit in a year; the elective lists below only offer choices for those. */
+function filterChips(subjects) {
+    if (!STATUS?.page) return '';
+    const placed = subjects.filter(s => s.year_level != null);
+    const chips = GROUPS.map(([key, label]) => [key, label, placed.filter(s => groupOf(s.id) === key).length]).filter(([, , n]) => n > 0);
+    if (!chips.some(([key]) => key === FILTER)) FILTER = 'all';
+    if (!chips.length) return '';
+    return `<div class="rec-filters" role="group" aria-label="Highlight subjects by status">${
+        [['all', 'All', placed.length], ...chips].map(([key, label, n]) =>
+            `<button type="button" class="rec-chip" data-pg-filter="${key}">${label} <span class="rec-chip-n">${n}</span></button>`).join('')}</div>`;
+}
+
+/* Fades the subjects outside the filter, so the curriculum keeps its shape. The tabs then count the matches in each year. */
+function applyFilter(key) {
+    if (!STATUS?.page) return;
+    FILTER = key;
+    MOUNT.querySelectorAll('[data-pg-filter]').forEach(b => {
+        const on = b.dataset.pgFilter === key;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-pressed', String(on));
+    });
+    MOUNT.querySelectorAll('tr[data-group]').forEach(tr => tr.classList.toggle('pg-dim', key !== 'all' && tr.dataset.group !== key));
+    MOUNT.querySelectorAll('.pg-yr').forEach((yr, i) => {
+        const rows = [...yr.querySelectorAll('tr[data-group]')];
+        const count = (g) => rows.filter(tr => tr.dataset.group === g).length;
+        const badge = MOUNT.querySelector(`.pg-tab[data-year="${i}"] .pg-tab-n`);
+        if (!badge) return;
+        badge.textContent = key === 'all' ? `${count('passed')}/${rows.length}` : String(count(key));
+        badge.title = key === 'all' ? 'Subjects passed in this year' : 'Subjects in this year that match the filter';
+    });
+}
 
 
 /*  data  */
@@ -230,9 +286,9 @@ function panel(label, rows, rules, showSplit) {
                   + `Choose 1 — see ${isFreeSlot ? 'Free' : 'IT'} Elective Courses</span>`
                 : esc(s.title);
 
-        return `<tr class="${cls}" id="${slug(s.code)}">
+        return `<tr class="${cls}" id="${slug(s.code)}"${groupAttr(s)}>
             <td class="pg-code">${esc(s.code)}</td>
-            <td>${titleCell}</td>
+            <td>${titleCell}${noteLines(s.id)}</td>
             ${showSplit ? `<td class="n pg-u">${lec || ''}</td>
                            <td class="n pg-u">${lab || ''}</td>` : ''}
             <td class="n pg-u t">${Number(s.units)}</td>
@@ -306,9 +362,9 @@ function electivePanel(label, note, rows, rules) {
         </div>`;
     }
 
-    const body = rows.map(s => `<tr id="${slug(s.code)}">
+    const body = rows.map(s => `<tr id="${slug(s.code)}"${groupAttr(s)}>
         <td class="pg-code">${esc(s.code)}</td>
-        <td>${esc(s.title)}</td>
+        <td>${esc(s.title)}${noteLines(s.id)}</td>
         <td class="n pg-u t">${Number(s.units)}</td>
         <td class="pg-pre">${preCell(s, rules)}</td>
         ${STATUS ? statusCell(s) : ''}${STATUS?.showGrade ? gradeCell(s) : ''}
@@ -434,10 +490,11 @@ async function render(supabase, prospectusId, mountEl, statuses = null, offline 
     const years = [...new Set(subjects.map(s => s.year_level))]
         .filter(y => y != null)
         .sort((a, b) => a - b);
+    CUR = Math.max(0, years.indexOf(Number(STATUS?.page?.year)));
 
     const tabs = years.map((y, i) =>
-        `<button class="pg-tab${i === 0 ? ' on' : ''}" data-year="${i}">
-            ${YEARS[y] || 'Year ' + y}
+        `<button class="pg-tab${i === CUR ? ' on' : ''}" data-year="${i}">
+            ${YEARS[y] || 'Year ' + y}${STATUS?.page ? ' <span class="pg-tab-n"></span>' : ''}
          </button>`).join('');
 
     const stage = years.map((y, i) => {
@@ -446,7 +503,7 @@ async function render(supabase, prospectusId, mountEl, statuses = null, offline 
                              .filter(([, rows]) => rows.length);
         const summer = inYear.filter(s => s.term === 3);
 
-        return `<div class="pg-yr ${i === 0 ? 'on' : 'off r'}" id="pg-y${i}">
+        return `<div class="pg-yr ${i === CUR ? 'on' : 'off ' + (i < CUR ? 'l' : 'r')}" id="pg-y${i}">
             <div class="pg-sems">
                 ${main.map(([t, rows]) => panel(TERMS[t], rows, rules, showSplit)).join('')}
             </div>
@@ -508,7 +565,7 @@ async function render(supabase, prospectusId, mountEl, statuses = null, offline 
         ${canPrint ? `<div class="pg-printbar" style="display:flex;justify-content:flex-end;margin-bottom:8px;">
             <button type="button" class="btn-small" data-print-curriculum>${esc(print.label ?? 'Print curriculum (1 page)')}</button>
         </div>` : ''}
-        ${progressLine(subjects)}
+        ${progressLine(subjects)}${filterChips(subjects)}
         <div class="pg-tabs">${tabs}</div>
         <div class="pg-stage">${stage}</div>
 
@@ -533,6 +590,15 @@ async function render(supabase, prospectusId, mountEl, statuses = null, offline 
         const tab = e.target.closest('.pg-tab');
         if (tab) return show(Number(tab.dataset.year));
 
+        const chip = e.target.closest('[data-pg-filter]');
+        if (chip) {
+            applyFilter(chip.dataset.pgFilter);
+            // Nothing to see in the open year: go to the first year that has a match.
+            const has = [...MOUNT.querySelectorAll('.pg-yr')].map(y => !!y.querySelector('tr[data-group]:not(.pg-dim)'));
+            if (!has[CUR] && has.includes(true)) show(has.indexOf(true));
+            return;
+        }
+
         const lk = e.target.closest('[data-jump]');
         if (lk) return jump(lk.dataset.jump);
 
@@ -548,8 +614,10 @@ async function render(supabase, prospectusId, mountEl, statuses = null, offline 
         }
     });
 
+    applyFilter(FILTER);
     sizeStage();
     window.addEventListener('resize', sizeStage);
+    return subjects;      // what was drawn, so the page can tell which records have no row here
 }
 
 /* ---- the curriculum-year picker (chips) ---- */

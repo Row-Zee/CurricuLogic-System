@@ -52,6 +52,16 @@
     border-bottom-color: var(--accent, #4F46E5);
 }
 
+/* the student's own page: progress on each tab, when a subject was taken, and the filter */
+.pros-grid .pg-tab-n { margin-left: 4px; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--ink-2, #475569); }
+.pros-grid .pg-tab.on .pg-tab-n { color: inherit; }
+.pros-grid .pg-when { display: block; margin-top: 2px; font-size: 11.5px; font-style: normal; color: var(--ink-2, #475569); }
+.pros-grid .pg-when.bad { color: #b91c1c; }
+html[data-theme="dark"] .pros-grid .pg-when.bad { color: #fca5a5; }
+.pros-grid tr[data-group] { transition: opacity .15s; }
+.pros-grid tr.pg-dim { opacity: .3; }
+.pros-grid tr.pg-dim:hover, .pros-grid tr.pg-dim:focus-within { opacity: 1; }
+
 /* animated stage */
 .pros-grid .pg-stage {
     position: relative;

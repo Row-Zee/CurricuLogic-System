@@ -192,7 +192,7 @@ describe('the look', () => {
 describe('the student and Super Admin profiles', () => {
     test('the student has tasks that open real tabs, and a "Your programme" card instead of a programmes list', () => {
         const html = read('features/student/studentdashboard.html');
-        assert.equal(SP.tasksFor('student').length, 5);
+        assert.equal(SP.tasksFor('student').length, 4);
         for (const t of SP.tasksFor('student')) {
             assert.match(t.go, /^#[a-z-]+$/);
             assert.ok(html.includes('id="view-' + t.go.slice(1) + '"'), t.go);

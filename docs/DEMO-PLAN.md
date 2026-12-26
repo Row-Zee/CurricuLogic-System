@@ -29,7 +29,7 @@ A script and a checklist for the defence. Everything here was checked against th
 |---|---|---|---|
 | 1 | Visitor | Request an account with `Demo Registers` (BSIT, `+demo1` e-mail). Show a wrong e-mail being refused first | "Only students on the EDP list can register, and the e-mail must be the one on file." |
 | 2 | Visitor | The confirmation e-mail, then the login page "e-mail confirmed" | The student logs in with the e-mail or the `uc-` ID |
-| 3 | Student | Dashboard, then My prospectus (the whole curriculum), then Build your plan with **Auto-select** (try Morning) | Locked subjects name their missing prerequisite |
+| 3 | Student | Dashboard, then Prospectus & Progress (the whole curriculum with grades), then Build your plan with **Auto-select** (try Morning) | Locked subjects name their missing prerequisite |
 | 4 | Student | Submit the plan, then My requests (reference number), then ask **Cura** why a subject is locked | Cura answers from the same engine as the page |
 | 5 | Faculty | Advising requests: approve some subjects, reject one with a reason, print the enrollment form | "The adviser's approval is final." |
 | 6 | Student | Notification of the decision; the rejected subject is back in Build your plan with the reason | |

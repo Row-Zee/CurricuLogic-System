@@ -144,8 +144,7 @@ function previewStudent() {
 
 const VIEWS = {
     dashboard:   'Dashboard',
-    prospectus:  'My prospectus',
-    record:      'Academic record',
+    prospectus:  'Prospectus & Progress',
     plan:        'Build your plan',
     myrequests:  'My requests',
     'ask-ai':    'Ask AI',
@@ -156,6 +155,7 @@ const shell = $('shell');
 
 function currentView() {
     const hash = window.location.hash.replace('#', '');
+    if (hash === 'record') return 'prospectus';      // the old Academic record page, now part of this one
     return hash in VIEWS ? hash : 'dashboard';
 }
 
@@ -184,7 +184,6 @@ function showView(name) {
 
     // Views that fetch on first visit rather than at boot.
     if (name === 'prospectus')  loadProspectus();
-    if (name === 'record')      loadRecords();
     if (name === 'ask-ai')      initChatIfNeeded();
     if (name === 'plan')        { initOverloadCard(); loadRequestPicker(); }
     if (name === 'myrequests')  loadRequestHistory();
@@ -564,20 +563,16 @@ function statusMap(result, records) {
     const map = new Map();
     if (!result) return map;
 
-    const graded = new Map();
-    for (const r of records) {
-        if (r.status === 'PASSED' && r.subject_id) graded.set(r.subject_id, r.grade);
-    }
     const creditedIds = new Set(records.filter(isCredited).map(r => r.subject_id));
 
     for (const s of result.completed) {
         // An elective slot filled by a catalogue subject: say which one.
         map.set(s.id, s.filledBy
             ? { state: 'passed', detail: `Filled by ${s.filledBy.code}`,
-                filledBy: { code: s.filledBy.code, title: s.filledBy.title } }
+                filledBy: { id: s.filledBy.id, code: s.filledBy.code, title: s.filledBy.title } }
             : creditedIds.has(s.id)
                 ? { state: 'passed', credited: true, detail: 'Credited from another school or programme. It counts as passed.' }
-                : { state: 'passed', detail: graded.get(s.id) ? `Grade ${graded.get(s.id)}` : 'Passed' });
+                : { state: 'passed', detail: 'Passed' });
         if (s.filledBy && creditedIds.has(s.filledBy.id)) map.get(s.id).credited = true;
     }
     for (const s of result.inProgress) map.set(s.id, { state: 'enrolled', detail: 'Currently enrolled' });
@@ -1246,16 +1241,13 @@ const isCredited = (r) => r?.record_source === 'credited' && r.status === 'PASSE
 /* What the assessment was last worked out from. Comparing it lets a refresh redraw only when a grade or a credit moved. */
 let ASSESSED_SIG = null;
 const recordSignature = () => JSON.stringify([
-    RECORDS.map(r => [r.id, r.subject_id, r.status, r.record_source ?? '']),
+    RECORDS.map(r => [r.id, r.subject_id, r.status, r.record_source ?? '', r.grade ?? '', r.grade_points ?? '', r.taken_year ?? '', r.taken_term ?? '']),
     STUDENT?.year_level, STUDENT?.record_verified, STUDENT?.prospectus_id,
 ]);
 
 /* Returns false when the record could not be read. */
 async function loadRecords(force = false) {
     if (recordsLoaded && !force) return true;
-
-    const body = $('record-body');
-    if (!body) return;
 
     if (PREVIEW) {
         // Was PREVIEW_RECORDS — hand-typed rows keyed on fake subject
@@ -1265,7 +1257,6 @@ async function loadRecords(force = false) {
         // real subject ids on purpose.
         RECORDS = window.CL_PREVIEW ? [...window.CL_PREVIEW.RECORDS] : [];
         recordsLoaded = true;
-        renderRecords();
         renderStats();
         return;
     }
@@ -1281,12 +1272,6 @@ async function loadRecords(force = false) {
 
     if (error) {
         console.warn('record load failed:', error.message);
-        body.innerHTML = `
-            <div class="empty">
-                <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
-                <h3>Could not load your record</h3>
-                <p>${escapeHtml(error.message)}</p>
-            </div>`;
         return false;
     }
 
@@ -1303,180 +1288,104 @@ async function loadRecords(force = false) {
     }));
 
     recordsLoaded = true;
-    renderRecords();
     renderStats();
     return true;
 }
 
-/* Grades are deliberately not shown to the student. CurricuLogic is an
-   advising tool, not a records portal — the engine needs the grade to
-   decide passed or failed, but a student reading this page needs the
-   outcome, not the number. Showing marks would duplicate the university's
-   own system and invite the question of which one is authoritative.
-   Faculty and Registrar views keep grades: advising and verification are
-   the cases where the actual mark matters. */
-let RECORD_FILTER = 'all';
+/* The record's part of Prospectus & Progress. The grid shows one row per subject of the curriculum; these add what the record knows:
+   the grade (shared/js/records/recordgrades.js), when each attempt was taken, and the subjects that have no row in the grid. */
 
-const RECORD_FILTERS = [
-    ['all',      'All'],
-    ['PASSED',   'Passed'],
-    ['ENROLLED', 'In progress'],
-    ['FAILED',   'Failed'],
-    ['DROPPED',  'Dropped'],
-];
+const attemptWhen = (r) => r.taken_year ? ` ${termLabel(r.taken_term)} \u00b7 ${r.taken_year}` : '';
 
-function renderRecords() {
-    const body  = $('record-body');
-    const count = $('record-count');
+/* One line for each attempt, oldest first. */
+function attemptNotes(rows) {
+    const WORD = { PASSED: 'Taken', FAILED: 'Failed', DROPPED: 'Dropped', ENROLLED: 'Enrolled' };
+    return [...rows]
+        .sort((a, b) => (Number(a.taken_year) * 10 + Number(a.taken_term || 0)) - (Number(b.taken_year) * 10 + Number(b.taken_term || 0)))
+        .filter(r => isCredited(r) || (WORD[r.status] && (r.taken_year || r.status === 'FAILED')))
+        .map(r => isCredited(r)
+            ? { text: 'From another school or programme' }
+            : { text: WORD[r.status] + attemptWhen(r), bad: r.status === 'FAILED' });
+}
+
+/* Adds the grade, the attempts and the year to open on to the status map. */
+function withRecord(map, records, year) {
+    const rowsOf = new Map();
+    for (const r of records) {
+        if (r.subject_id == null) continue;
+        if (!rowsOf.has(r.subject_id)) rowsOf.set(r.subject_id, []);
+        rowsOf.get(r.subject_id).push(r);
+    }
+
+    // Not assessed (a record still being verified, say): what the record itself says is still shown.
+    const STATE = { PASSED: 'passed', ENROLLED: 'enrolled', FAILED: 'failed', DROPPED: 'dropped' };
+    for (const [id, rows] of rowsOf) {
+        if (map.has(id)) continue;
+        const r = rows.find(x => x.status === 'PASSED') ?? rows[rows.length - 1];
+        if (STATE[r.status]) map.set(id, { state: STATE[r.status], credited: isCredited(r), detail: '' });
+    }
+
+    window.CurriculogicRecordGrades?.attach(map, records);
+
+    const notes = new Map();
+    for (const [id, st] of map) {
+        const rows = rowsOf.get(st.filledBy?.id ?? id);
+        if (rows) notes.set(id, attemptNotes(rows));
+    }
+    map.page = { year, notes };
+    return map;
+}
+
+/* Subjects on the record that the grid did not draw: from an earlier curriculum, for example. `drawn` is what the grid returned,
+   nothing when it could not be drawn, and then the whole record is listed here. */
+function renderOtherRecords(drawn) {
+    const body = $('record-other');
     if (!body) return;
+    const ids = new Set((drawn ?? []).map(s => s.id));
+    const rows = RECORDS.filter(r => !ids.has(r.subject_id))
+        .sort((a, b) => String(a.subject_code).localeCompare(String(b.subject_code)));
+    if (!rows.length) { body.innerHTML = ''; return; }
 
-    const earned = RECORDS
-        .filter(r => r.status === 'PASSED')
-        .reduce((s, r) => s + Number(r.units || 0), 0);
-
-    if (count) {
-        count.textContent = RECORDS.length
-            ? `${RECORDS.length} subject${RECORDS.length === 1 ? '' : 's'} · ${earned} units earned`
-            : '';
-    }
-
-    if (RECORDS.length === 0) {
-        body.innerHTML = `
-            <div class="empty">
-                <i class="fa-solid fa-file-circle-plus" aria-hidden="true"></i>
-                <h3>Nothing recorded yet</h3>
-                <p>
-                    Subjects you have taken appear here once Department Staff
-                    upload your grades each term. If you are a new student, this
-                    is expected: your first term will be listed after it ends.
-                </p>
-            </div>`;
-        return;
-    }
-
-    const counts = { all: RECORDS.length };
-    for (const r of RECORDS) counts[r.status] = (counts[r.status] || 0) + 1;
-
-    // Only offer a filter that has something behind it, so a student with
-    // no failures is not shown a "Failed 0" button.
-    const chips = RECORD_FILTERS
-        .filter(([key]) => key === 'all' || counts[key])
-        .map(([key, label]) => `
-            <button type="button" class="rec-chip ${RECORD_FILTER === key ? 'is-active' : ''}"
-                    data-rec-filter="${key}" aria-pressed="${RECORD_FILTER === key}">
-                ${label} <span class="rec-chip-n">${counts[key] ?? 0}</span>
-            </button>`).join('');
-
-    // If the chosen filter no longer matches anything (a reload after the
-    // last failure was cleared), fall back to All rather than show nothing.
-    if (RECORD_FILTER !== 'all' && !counts[RECORD_FILTER]) RECORD_FILTER = 'all';
-
-    const shown = RECORD_FILTER === 'all'
-        ? RECORDS
-        : RECORDS.filter(r => r.status === RECORD_FILTER);
-
-    // Laid out like the degree itself: a header for each year, and under it
-    // two panels side by side, the 1st semester on the left and the 2nd on the
-    // right (a summer, if there is one, below them). Only years the student has
-    // records in are shown. A subject the curriculum does not place in a year
-    // (an elective, say) goes in a last section.
-    const SEMESTER = { 1: '1st Semester', 2: '2nd Semester', 3: 'Summer' };
-
-    const placement = (r) => {
-        const year = Number(r.subject?.year_level ?? KB?.subjects?.find(s => s.id === r.subject_id)?.year_level);
-        const term = Number(r.subject?.term ?? KB?.subjects?.find(s => s.id === r.subject_id)?.term);
-        return { year: Number.isInteger(year) && year > 0 ? year : null, term: [1, 2, 3].includes(term) ? term : null };
-    };
-
-    const years = new Map();          // year level -> { 1: [], 2: [], 3: [] }
-    const unplaced = [];
-    for (const r of shown) {
-        const { year, term } = placement(r);
-        if (!year || !term) { unplaced.push(r); continue; }
-        if (!years.has(year)) years.set(year, { 1: [], 2: [], 3: [] });
-        years.get(year)[term].push(r);
-    }
-
-    const rowNote = (r) =>
-        r.status === 'FAILED'   ? '<span class="rec-note bad">Retake required</span>' :
-        r.status === 'ENROLLED' ? '<span class="rec-note">In progress</span>' :
-        isCredited(r)           ? '<span class="rec-note">From another school or programme</span>' : '';
-
-    const earnedOf = (rows) => rows
-        .filter(r => r.status === 'PASSED')
-        .reduce((s, r) => s + Number(r.units || 0), 0);
-
-    const countLine = (rows) => {
-        const units = earnedOf(rows);
-        return `${rows.length} subject${rows.length === 1 ? '' : 's'}${units ? ` \u00b7 ${units} units earned` : ''}`;
-    };
-
-    const panel = (title, rows) => `
+    const grade = (r) => window.CurriculogicRecordGrades?.pick([r])?.grade ?? '';
+    body.innerHTML = `
         <section class="rec-panel">
             <header class="rec-panel-head">
-                <h4>${escapeHtml(title)}</h4>
-                <span class="dim">${rows.length ? escapeHtml(countLine(rows)) : ''}</span>
+                <h4>${ids.size ? 'Other subjects on your record' : 'Subjects on your record'}</h4>
+                <span class="dim">${rows.length} subject${rows.length === 1 ? '' : 's'}</span>
             </header>
-            ${rows.length ? `
             <div class="table-wrap">
                 <table class="data-table">
                     <thead>
-                        <tr><th>Code</th><th>Descriptive title</th><th class="num">Units</th><th>Status</th></tr>
+                        <tr><th>Code</th><th>Descriptive title</th><th class="num">Units</th><th>Status</th><th>Grade</th></tr>
                     </thead>
                     <tbody>
-                        ${[...rows].sort((a, b) => String(a.subject_code).localeCompare(String(b.subject_code))).map(r => `
+                        ${rows.map(r => `
                         <tr class="${r.status === 'FAILED' ? 'rec-row-failed' : ''}">
                             <td class="mono">${escapeHtml(r.subject_code)}</td>
-                            <td>
-                                ${escapeHtml(r.subject_title || '\u2014')}${rowNote(r)}
-                                ${r.taken_year ? `<span class="rec-taken">Taken ${escapeHtml(termLabel(r.taken_term))} \u00b7 ${escapeHtml(r.taken_year)}</span>` : ''}
-                            </td>
+                            <td>${escapeHtml(r.subject_title || '\u2014')}${attemptNotes([r]).map(n => `<span class="rec-taken">${escapeHtml(n.text)}</span>`).join('')}</td>
                             <td class="num">${escapeHtml(r.units)}</td>
                             <td><span class="pill ${statusClass(r.status)}">${isCredited(r) ? 'Credited' : statusLabel(r.status)}</span></td>
+                            <td>${escapeHtml(grade(r))}</td>
                         </tr>`).join('')}
                     </tbody>
                 </table>
-            </div>` : '<p class="rec-empty">Nothing recorded for this semester.</p>'}
-        </section>`;
-
-    const yearSection = ([year, terms]) => {
-        const all = [...terms[1], ...terms[2], ...terms[3]];
-        return `
-        <section class="rec-year">
-            <header class="rec-year-head">
-                <h3>${escapeHtml(ordinal(year) ?? `Year ${year}`)}</h3>
-                <span class="dim">${escapeHtml(countLine(all))}</span>
-            </header>
-            <div class="rec-split">
-                ${panel(SEMESTER[1], terms[1])}
-                ${panel(SEMESTER[2], terms[2])}
             </div>
-            ${terms[3].length ? `<div class="rec-summer">${panel(SEMESTER[3], terms[3])}</div>` : ''}
         </section>`;
-    };
-
-    const orderedYears = [...years.entries()].sort((a, b) => a[0] - b[0]);
-
-    body.innerHTML = `
-        <div class="rec-filters" role="group" aria-label="Filter subjects by status">${chips}</div>
-        ${orderedYears.map(yearSection).join('')}
-        ${unplaced.length ? `
-        <section class="rec-year">
-            <header class="rec-year-head">
-                <h3>Other subjects</h3>
-                <span class="dim">${escapeHtml(countLine(unplaced))}</span>
-            </header>
-            <div class="rec-summer">${panel('Not placed in a year', unplaced)}</div>
-        </section>` : ''}
-        ${shown.length === 0 ? '<p class="rec-empty">No subjects match that filter.</p>' : ''}`;
 }
 
-$('record-body')?.addEventListener('click', (e) => {
-    const chip = e.target.closest('[data-rec-filter]');
-    if (!chip) return;
-    RECORD_FILTER = chip.dataset.recFilter;
-    renderRecords();
-});
+/* A line above the grid when there is no record to show, or it could not be read. */
+function renderRecordNotice(readable) {
+    const body = $('record-body');
+    if (!body) return;
+    const [icon, title, text] = !readable
+        ? ['fa-triangle-exclamation', 'Could not load your record', 'The curriculum is shown without your statuses and grades. Open this page again to retry.']
+        : ['fa-circle-info', 'Nothing recorded yet', 'Your grades appear here once your department uploads them after each term. If you are a new student, this is expected.'];
+    body.innerHTML = readable && RECORDS.length ? '' : `
+        <div class="notice ${readable ? 'info' : 'warn'}">
+            <i class="fa-solid ${icon}" aria-hidden="true"></i>
+            <div><strong>${escapeHtml(title)}</strong> ${escapeHtml(text)}</div>
+        </div>`;
+}
 
 
 function statusClass(s) {
@@ -1523,6 +1432,18 @@ async function loadProspectus() {
 
     prospectusLoaded = true;
 
+    const readable = await loadRecords() !== false;
+    if (!readable) prospectusLoaded = false;       // the next visit tries again
+    renderRecordNotice(readable);
+
+    // Drawn again: stay on the year being read. The first time: the student's own year.
+    const openTab = body.querySelector('.pg-tab.on')?.dataset.year;
+    const year = STUDENT?.year_level;
+    const drawn = (subjects) => {
+        if (openTab) body.querySelector(`.pg-tab[data-year="${openTab}"]`)?.click();
+        renderOtherRecords(subjects);
+    };
+
     if (typeof window.ProspectusGrid === 'undefined') {
         console.error('prospectusgrid.js not loaded — check the script tag');
         return renderProspectusEmpty();
@@ -1539,14 +1460,15 @@ async function loadProspectus() {
         if (!kb.subjects.length) return renderProspectusEmpty();
 
         const result = await runAssessment(STUDENT);
-        const sm = statusMap(result, RECORDS);
+        const sm = withRecord(statusMap(result, RECORDS), RECORDS, year);
 
         if (note && result) {
             note.textContent =
                 `${result.completed.length} passed · ${result.eligible.length} available`;
         }
 
-        return window.ProspectusGrid.render(null, null, body, sm, kb, null);      // no print details: no Print button for a student
+        drawn(await window.ProspectusGrid.render(null, null, body, sm, kb, null));      // no print details: no Print button for a student
+        return;
     }
 
     const pid = effectiveProspectusId(STUDENT);
@@ -1558,8 +1480,8 @@ async function loadProspectus() {
     SUBJECT_LOCKS = computeSubjectLocks(MY_REQUESTS);
     prospectusSig = lockSignature();
 
-    const result = await runAssessment(STUDENT);
-    const sm = statusMap(result, RECORDS);
+    const result = readable ? await runAssessment(STUDENT) : null;      // without the record, everything would look untaken
+    const sm = withRecord(statusMap(result, RECORDS), RECORDS, year);
 
     if (note && result) {
         note.textContent =
@@ -1567,12 +1489,13 @@ async function loadProspectus() {
     }
 
     // No print details are passed, so the curriculum grid has no Print button for a student.
-    await window.ProspectusGrid.render(supabase, pid, body, sm, null, null);
+    drawn(await window.ProspectusGrid.render(supabase, pid, body, sm, null, null));
 }
 
 function renderProspectusEmpty() {
     const body = $('prospectus-body');
     if (!body) return;
+    renderOtherRecords(null);
     body.innerHTML = `
         <div class="empty">
             <i class="fa-solid fa-diagram-project" aria-hidden="true"></i>
@@ -3696,7 +3619,7 @@ async function probeStudentUpdates() {
             .select('id, status, registrar_status, updated_at, request_item(id, status, offering_id, updated_at)')
             .eq('student_id', STUDENT_ROW_ID).order('id', { ascending: false }).limit(30),
         // a grade or a credit added, changed or taken back
-        supabase.from('academic_record').select('id, subject_id, status, record_source').eq('student_id', STUDENT_ROW_ID).order('id'),
+        supabase.from('academic_record').select('id, subject_id, status, record_source, grade, grade_points, taken_year, taken_term').eq('student_id', STUDENT_ROW_ID).order('id'),
         supabase.from('university_student').select('year_level, record_verified, prospectus_id').eq('id', STUDENT_ROW_ID).maybeSingle(),
     ]);
     if (notes.error || reqs.error || recs.error || me.error) return null;
@@ -3721,13 +3644,9 @@ async function refreshAcademicRecord() {
     renderEligibility(STUDENT);
     if ($('prof-progress')) renderProfileProgress();
 
-    // The grid is drawn again now if it is on the screen, otherwise at the next visit. The year being read stays open.
+    // The grid is drawn again now if it is on the screen, otherwise at the next visit.
     prospectusLoaded = false;
-    if (currentView() === 'prospectus') {
-        const open = document.querySelector('#prospectus-body .pg-tab.on')?.dataset.year;
-        await loadProspectus();
-        if (open) document.querySelector(`#prospectus-body .pg-tab[data-year="${open}"]`)?.click();
-    }
+    if (currentView() === 'prospectus') await loadProspectus();
 }
 
 let MISSED_UPDATE = false;   // something changed while a plan was being built: caught up on leaving that page
@@ -3767,8 +3686,7 @@ function render(student, email) {
 const ONBOARDING_STEPS = [
     { view: 'dashboard', target: null, title: 'Welcome to CurricuLogic', text: 'This is where you plan your next semester. This one-minute tour shows where things are. You can take it again any time from the Getting started box.' },
     { view: 'dashboard', target: '#ob-card', title: 'Getting started', text: 'These steps tick themselves as you go. The ones that depend on someone else show who is expected to do them.' },
-    { view: 'prospectus', target: '.side-nav a[data-view="prospectus"]', title: 'My prospectus', text: 'Every subject in your programme\'s curriculum, by year and term, with your status against each one.' },
-    { view: 'record', target: '.side-nav a[data-view="record"]', title: 'Academic record', text: 'The subjects you have taken and whether you passed them. What you are eligible for is worked out from this list.' },
+    { view: 'prospectus', target: '.side-nav a[data-view="prospectus"]', title: 'Prospectus & Progress', text: 'Every subject in your programme\'s curriculum, by year and term, with your status, your grade and when you took it. What you can take next is worked out from this.' },
     { view: 'plan', target: '.side-nav a[data-view="plan"]', title: 'Build your plan', text: 'Pick the subjects you want next term and send them to your adviser. Each one is checked against your record first.' },
     { view: 'myrequests', target: '.side-nav a[data-view="myrequests"]', title: 'My requests', text: 'Every plan you have sent and where it stands: with your adviser, or approved for enrollment.' },
     { view: 'ask-ai', target: '.side-nav a[data-view="ask-ai"]', title: 'Ask AI (Cura)', text: 'Ask Cura about your subjects, their schedules, or why something is locked.' },
@@ -3785,7 +3703,7 @@ function onboardingItems() {
     const mine = MY_REQUESTS ?? [];
     return [
         { id: 'password', label: 'Choose your own password', done: true, go: '#profile' },
-        { id: 'grades', label: 'Your grades are on file', done: RECORDS.length > 0, go: '#record', who: 'Department' },
+        { id: 'grades', label: 'Your grades are on file', done: RECORDS.length > 0, go: '#prospectus', who: 'Department' },
         { id: 'plan', label: 'Send your plan to your adviser', done: mine.some((r) => !RS?.withdrawn(r)), go: '#plan' },
         { id: 'approved', label: 'Your plan is approved', done: mine.some((r) => RS?.finalApproved(r)), go: '#myrequests', who: 'Adviser' },
     ];

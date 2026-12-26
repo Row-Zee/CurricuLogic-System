@@ -42,10 +42,7 @@
                     <i class="fa-solid fa-gauge" aria-hidden="true"></i> Dashboard
                 </a>
                 <a href="#prospectus" data-view="prospectus">
-                    <i class="fa-solid fa-diagram-project" aria-hidden="true"></i> My prospectus
-                </a>
-                <a href="#record"     data-view="record">
-                    <i class="fa-solid fa-file-lines" aria-hidden="true"></i> Academic record
+                    <i class="fa-solid fa-diagram-project" aria-hidden="true"></i> Prospectus &amp; Progress
                 </a>
                 <a href="#plan"       data-view="plan">
                     <i class="fa-solid fa-square-pen" aria-hidden="true"></i> Build your plan
@@ -132,13 +129,13 @@
                             <span class="stat-hint">Prerequisites unmet</span>
                             <span class="stat-go">View <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>
                         </a>
-                        <a class="stat stat-link" href="#record">
+                        <a class="stat stat-link" href="#prospectus">
                             <span class="stat-label">Completed</span>
                             <span class="stat-value muted" id="stat-done">—</span>
                             <span class="stat-hint">Subjects passed</span>
                             <span class="stat-go">View <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>
                         </a>
-                        <a class="stat stat-link" href="#record">
+                        <a class="stat stat-link" href="#prospectus">
                             <span class="stat-label">Units earned</span>
                             <span class="stat-value muted" id="stat-units">—</span>
                             <span class="stat-hint">From your academic record</span>
@@ -204,14 +201,14 @@
 
                 </section>
 
-                <!-- My prospectus -->
+                <!-- Prospectus & Progress: the curriculum and the student's own record in one page -->
                 <section class="view view-wide" id="view-prospectus" hidden>
 
                     <div class="page-head">
-                        <h1 class="page-title">My prospectus</h1>
+                        <h1 class="page-title">Prospectus &amp; Progress</h1>
                         <p class="page-sub">
-                            Every subject in your programme's curriculum, grouped by year
-                            and term, with your status against each one.
+                            Every subject in your programme's curriculum, with your status and
+                            grade for each one and when you took it.
                         </p>
                     </div>
 
@@ -220,51 +217,22 @@
                             <span class="card-title" id="pros-program">Your programme</span>
                             <span class="card-note" id="prospectus-note"></span>
                         </div>
-                        <div class="card-body" id="prospectus-body">
-                            <div class="empty">
-                                <i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
-                                <h3>Loading</h3>
-                                <p>Fetching the curriculum.</p>
+                        <div class="card-body">
+                            <div id="record-body"></div>
+                            <div id="prospectus-body">
+                                <div class="empty">
+                                    <i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
+                                    <h3>Loading</h3>
+                                    <p>Fetching the curriculum.</p>
+                                </div>
                             </div>
+                            <div id="record-other"></div>
+                            <p class="card-note">
+                                Grades and statuses come from the university and cannot be edited here.
+                                To correct anything missing or wrong, contact the Office of the Registrar.
+                            </p>
                         </div>
                     </section>
-
-                </section>
-
-                <!-- Academic record -->
-                <section class="view view-wide" id="view-record" hidden>
-
-                    <div class="page-head">
-                        <h1 class="page-title">Academic record</h1>
-                        <p class="page-sub">
-                            The subjects you have taken and whether you passed them.
-                            Eligibility is computed from this list.
-                        </p>
-                    </div>
-
-                    <div class="notice info">
-                        <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
-                        <div>
-                            <strong>Records come from the university</strong>
-                            This list is uploaded and validated by the university and
-                            cannot be edited here. For your grades, or to correct
-                            anything missing or wrong, use your student portal or
-                            contact the Office of the Registrar.
-                        </div>
-                    </div>
-
-                    <div class="rec-head">
-                        <h2 class="rec-head-title">Your subjects</h2>
-                        <span class="dim" id="record-count"></span>
-                    </div>
-
-                    <div id="record-body">
-                        <div class="empty">
-                            <i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
-                            <h3>Loading</h3>
-                            <p>Fetching your record.</p>
-                        </div>
-                    </div>
 
                 </section>
 
@@ -574,6 +542,7 @@
     <script src="../../shared/js/enrolment/planoverview.js"></script>
     <script src="../../shared/engine/preferences.js"></script>
     <script src="../../shared/js/curriculum/prospectusgrid.js"></script>
+    <script src="../../shared/js/records/recordgrades.js"></script>
     <script src="../../shared/js/accounts/passwordrules.js"></script>
 <script src="../../shared/js/app/forcepasswordchange.js"></script>
     <script src="../../shared/js/enrolment/autoplan.js"></script>

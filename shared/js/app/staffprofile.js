@@ -67,8 +67,7 @@ const TASKS = {
     ],
     student: [
         { go: '#plan',       icon: 'fa-list-check',     title: 'Build your plan',   text: 'Pick the subjects for next term and send them to your adviser.' },
-        { go: '#prospectus', icon: 'fa-book-open',      title: 'My prospectus',     text: 'Every subject in your curriculum, with your status on each.' },
-        { go: '#record',     icon: 'fa-clipboard-user', title: 'Academic record',   text: 'The subjects you have taken and your grades.' },
+        { go: '#prospectus', icon: 'fa-book-open',      title: 'Prospectus & Progress', text: 'Every subject in your curriculum, with your status and grade on each.' },
         { go: '#myrequests', icon: 'fa-inbox',          title: 'My requests',       text: 'Every plan you sent and where it stands.' },
         { go: '#ask-ai',     icon: 'fa-comments',       title: 'Ask Cura',          text: 'Ask about your subjects, schedules, or why something is locked.' },
     ],

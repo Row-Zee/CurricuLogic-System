@@ -3378,6 +3378,8 @@ html[data-theme="dark"] .logs-role.is-picked { background: rgba(157, 151, 255, 0
     .rec-panel .data-table td:nth-child(3) { grid-column: 2; grid-row: 2; text-align: right; font-size: 0.78rem; color: var(--slate); }
     .rec-panel .data-table td:nth-child(3)::after { content: ' units'; }
     .rec-panel .data-table td:nth-child(4) { grid-column: 2; grid-row: 1; text-align: right; }
+    .rec-panel .data-table td:nth-child(5) { grid-column: 2; grid-row: 3; text-align: right; }
+    .rec-panel .data-table td:nth-child(5):not(:empty)::before { content: 'Grade '; font-weight: 400; color: var(--slate); }
 }
 
 

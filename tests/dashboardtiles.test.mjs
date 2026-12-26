@@ -28,7 +28,7 @@ const EXPECT = {
         'stat-advising': '#advising', 'stat-approved': '#students', 'stat-verified': '#students',
     },
     'features/student/studentdashboard.html': {
-        'stat-eligible': '#plan', 'stat-locked': '#prospectus', 'stat-done': '#record', 'stat-units': '#record',
+        'stat-eligible': '#plan', 'stat-locked': '#prospectus', 'stat-done': '#prospectus', 'stat-units': '#prospectus',
     },
     'features/admin/admindashboard.html': {
         'stat-faculty': '#staff/faculty', 'stat-registrar': '#staff/registrar', 'stat-department': '#staff/department', 'stat-students': '#students',
@@ -55,7 +55,7 @@ describe('the tiles are links', () => {
 describe('every link goes to a page that exists in that role', () => {
     const views = {
         'features/registrar/registrardashboard.js': ['advising', 'students'],
-        'features/student/studentdashboard.js': ['plan', 'prospectus', 'record'],
+        'features/student/studentdashboard.js': ['plan', 'prospectus'],
         'features/admin/admindashboard.js': ['staff', 'students'],
     };
     for (const [file, names] of Object.entries(views)) {

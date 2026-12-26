@@ -8,7 +8,7 @@ For the owner of `adriianne/CurricuLogic-System`, and for the Claude Code sessio
 | Started from | `adriianne/CurricuLogic-System` `main` at `b1920c7` (18 Dec 2026) |
 | Database scripts waiting | **2**, optional: `db/pending/fork_credit_pass_mark.sql`, `db/pending/fork_dean_student_report.sql` |
 | Edge functions waiting | **1 new**: `analyze-tor` (entry 3), not deployed |
-| Changes to how the app works | Subject credits (entry 2); transcript scan, switched off (entry 3); upload tells file types apart (entry 4). Entry 5 is a developer tool only; one upload button (entry 6); parts that did not connect (entry 7) |
+| Changes to how the app works | Subject credits (entry 2); transcript scan, switched off (entry 3); upload tells file types apart (entry 4). Entry 5 is a developer tool only; one upload button (entry 6); parts that did not connect (entry 7); one student page for the curriculum and the record, with grades (entry 9) |
 
 Nothing here has been applied to the live database. Taking any of it is optional.
 
@@ -26,6 +26,21 @@ any of it. Merging or pushing the code does not apply it either: the repository 
 ## Changes
 
 Newest first. Each entry is marked **CODE ONLY** or **DATABASE**.
+
+### 9. Student portal: one "Prospectus & Progress" page (26 Dec 2026): CODE ONLY
+
+- **What:** "My prospectus" and "Academic record" are now one page. The curriculum grid also shows the grade, when each attempt was
+  taken (failed ones too), filters by status, and passed / total on each year tab. It opens on the student's own year. Subjects on the
+  record that are not in the curriculum are listed under it. `#record` still opens the page.
+- **Changes an earlier decision:** the student page used to hide grades on purpose, although pointing at "Passed" showed them. The fork's
+  user asked for a Grade column. To hide them again, remove the `attach(map, records)` line in `withRecord` (`studentdashboard.js`).
+- **Database:** nothing to run. The once-a-minute check reads four more columns of the student's own `academic_record` rows.
+- **Staff pages:** they share the grid but do not pass the new options, so they look the same.
+- **Files:** `features/student/studentdashboard.html` and `.js`, `shared/js/curriculum/prospectusgrid.js`, `shared/css/prospectus.css`,
+  `shared/css/dashboard.css`, `shared/js/app/staffprofile.js`, `docs/DEMO-PLAN.md`, `tests/prospectusprogress.test.mjs` (new) and three older tests.
+- **Tested:** the test suite, and the preview student in a browser at computer and phone width. **Not tested:** signed in to the live
+  system, or the staff pages in a browser.
+- **To bring in:** merge normally. **To undo:** revert the commit.
 
 ### 8. The local app no longer checks the account before a scan (26 Dec 2026): CODE ONLY, a tool for developers
 
